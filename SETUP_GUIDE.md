@@ -6,11 +6,24 @@ Tài liệu gộp đầy đủ hướng dẫn cài đặt **Database (MongoDB)**
 
 ---
 
-## 1. Kiến trúc & Yêu cầu môi trường
+## 1. Link Repo & Clone nhanh
 
 Hệ thống gồm 2 repository:
-- **Backend (`hehehe`)**: `https://github.com/haile1501/hehehe` — NestJS + Mongoose (MongoDB) + Socket.IO (cổng mặc định `3000`)
-- **Frontend (`hehe-fe`)**: `https://github.com/haile1501/hehe-fe` — React 19 + Vite + MUI v7 + Redux Toolkit + Socket.IO Client (cổng mặc định `5173`)
+- **Backend (`hehehe`)**: https://github.com/haile1501/hehehe — NestJS + Mongoose (MongoDB) + Socket.IO (cổng mặc định `3000`)
+- **Frontend (`hehe-fe`)**: https://github.com/haile1501/hehe-fe — React 19 + Vite + MUI v7 + Redux Toolkit + Socket.IO Client (cổng mặc định `5173`)
+
+### Lệnh clone cả 2 repo
+**HTTPS:**
+```bash
+git clone https://github.com/haile1501/hehehe.git
+git clone https://github.com/haile1501/hehe-fe.git
+```
+
+**SSH:**
+```bash
+git clone git@github.com:haile1501/hehehe.git
+git clone git@github.com:haile1501/hehe-fe.git
+```
 
 ### Công cụ cần cài đặt
 - **Node.js v20.x LTS** *(Vite 7 & React 19 yêu cầu Node `>= 20.19`)*:
