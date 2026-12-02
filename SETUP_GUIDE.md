@@ -1,62 +1,54 @@
-# Hướng dẫn Cài đặt & Khởi chạy Hệ thống (BE, FE & Database)
+# Hướng dẫn Cài đặt & Khởi chạy Hệ thống "Đấu Trường Nhi Khoa" (Full-stack: DB + BE + FE)
 
-Hệ thống **"Đấu Trường Nhi Khoa"** gồm 2 repository:
-- **Backend (`hehehe`)**: NestJS + Mongoose (MongoDB) + Socket.IO (cổng mặc định `3000`)
-- **Frontend (`hehe-fe`)**: React 19 + Vite + MUI v7 + Redux Toolkit + Socket.IO Client (cổng mặc định `5173`)
+Tài liệu gộp đầy đủ hướng dẫn cài đặt **Database (MongoDB)**, **Backend (`hehehe`)** và **Frontend (`hehe-fe`)** trong cùng một nơi.
+
+> Xem thêm tài liệu hướng dẫn vận hành sân khấu cho BTC / MC / Thí sinh tại: [`USER_GUIDE.md`](./USER_GUIDE.md)
 
 ---
 
-## 1. Yêu cầu môi trường (Prerequisites)
+## 1. Kiến trúc & Yêu cầu môi trường
 
-- **Node.js**: khuyến nghị **v20.x LTS** (Vite 7 & React 19 yêu cầu Node `>= 20.19`).
-  - Nếu dùng `nvm`:
-    ```bash
-    nvm install 20
-    nvm use 20
-    node -v
-    ```
-- **Yarn** (cho Backend) & **npm** (cho Frontend):
+Hệ thống gồm 2 repository:
+- **Backend (`hehehe`)**: `https://github.com/haile1501/hehehe` — NestJS + Mongoose (MongoDB) + Socket.IO (cổng mặc định `3000`)
+- **Frontend (`hehe-fe`)**: `https://github.com/haile1501/hehe-fe` — React 19 + Vite + MUI v7 + Redux Toolkit + Socket.IO Client (cổng mặc định `5173`)
+
+### Công cụ cần cài đặt
+- **Node.js v20.x LTS** *(Vite 7 & React 19 yêu cầu Node `>= 20.19`)*:
+  ```bash
+  nvm install 20
+  nvm use 20
+  node -v
+  ```
+- **Yarn** (dùng cho Backend) & **npm** (đi kèm Node, dùng cho Frontend):
   ```bash
   npm install -g yarn
   ```
-- **MongoDB**: Có thể chọn **1 trong 3 cách** dưới đây (Local, MongoDB Atlas, hoặc Docker).
+- **MongoDB**: Chọn 1 trong 3 cách ở Mục 2 bên dưới.
 
 ---
 
 ## 2. Setup Database (MongoDB)
 
-Hệ thống tự động tạo 2 collection trong MongoDB khi chạy lần đầu:
-- `contest-structure`: lưu **Ngân hàng Đề thi** (3 vòng câu hỏi)
-- `contest`: lưu **Cuộc thi đã tạo** (đội thi, điểm từng vòng/từng câu, trạng thái đồng hồ, cài đặt)
+Hệ thống tự động khởi tạo 2 collection khi chạy:
+- `contest-structure`: Lưu **Ngân hàng Đề thi** (câu hỏi 3 vòng)
+- `contest`: Lưu **Cuộc thi đã tạo** (đội thi, bảng điểm từng vòng/từng câu, đồng hồ đồng bộ, cài đặt sân khấu)
 
-> **Lưu ý tương thích dữ liệu cũ**: Backend đã tích hợp cơ chế `normalizeContest()` tương thích ngược 100% với các document MongoDB cũ đã tạo từ mùa trước, không cần chạy script migration.
+> **Tương thích dữ liệu cũ**: Backend có sẵn `normalizeContest()`, tự động đọc mượt các document MongoDB từ phiên bản cũ mà không cần migration.
 
-### Cách A: Chạy MongoDB Local (Khuyên dùng khi chạy offline tại hội trường)
-
-- **Trên macOS (Homebrew)**:
+### Cách A: MongoDB Local (Khuyên dùng khi tổ chức offline tại hội trường — ổn định nhất)
+- **macOS (Homebrew)**:
   ```bash
   brew tap mongodb/brew
   brew install mongodb-community
   brew services start mongodb-community
   ```
-- **Trên Windows**: Cài [MongoDB Community Server](https://www.mongodb.com/try/download/community) (tick chọn *Install MongoDB as a Service*).
-- **Chuỗi kết nối (`MONGO_URI`)**:
+- **Windows**: Tải [MongoDB Community Server](https://www.mongodb.com/try/download/community) (tick *Install MongoDB as a Service*).
+- **Chuỗi kết nối**:
   ```env
   MONGO_URI=mongodb://localhost:27017/dau-truong-nhi-khoa
   ```
 
-### Cách B: Dùng MongoDB Atlas (Cloud miễn phí — tiện truy cập từ nhiều mạng)
-
-1. Truy cập [cloud.mongodb.com](https://cloud.mongodb.com) → tạo Cluster miễn phí (M0).
-2. Vào **Database Access** → tạo user + password (quyền `Read and write to any database`).
-3. Vào **Network Access** → chọn **Add IP Address** → `Allow Access from Anywhere` (`0.0.0.0/0`) khi chạy sự kiện tại hội trường.
-4. Vào **Connect → Drivers → Node.js** → copy chuỗi kết nối:
-   ```env
-   MONGO_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/dau-truong-nhi-khoa?retryWrites=true&w=majority
-   ```
-
-### Cách C: Chạy MongoDB bằng Docker
-
+### Cách B: MongoDB bằng Docker (Nhanh gọn, sạch máy)
 ```bash
 docker run -d \
   --name dtnk-mongo \
@@ -64,125 +56,152 @@ docker run -d \
   -v dtnk_mongo_data:/data/db \
   mongo:7
 ```
-Chuỗi kết nối:
-```env
-MONGO_URI=mongodb://localhost:27017/dau-truong-nhi-khoa
-```
+- **Chuỗi kết nối**:
+  ```env
+  MONGO_URI=mongodb://localhost:27017/dau-truong-nhi-khoa
+  ```
+
+### Cách C: MongoDB Atlas (Cloud miễn phí)
+1. Vào [cloud.mongodb.com](https://cloud.mongodb.com) → tạo Cluster miễn phí (M0).
+2. Vào **Database Access** → tạo tài khoản DB (quyền `Read and write to any database`).
+3. Vào **Network Access** → **Add IP Address** → chọn `Allow Access from Anywhere` (`0.0.0.0/0`).
+4. Vào **Connect → Drivers → Node.js** → lấy chuỗi kết nối:
+   ```env
+   MONGO_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/dau-truong-nhi-khoa?retryWrites=true&w=majority
+   ```
 
 ---
 
-## 3. Cài đặt & Chạy Backend (`hehehe`)
+## 3. Clone & Cấu hình Backend (`hehehe`)
 
 ```bash
-cd <đường-dẫn-repo-hehehe>
+git clone https://github.com/haile1501/hehehe.git
+cd hehehe
 ```
 
 ### Bước 1: Tạo file `.env`
-Sao chép từ `.env.example` và điền `MONGO_URI` đã setup ở mục 2:
+Tạo file `.env` tại thư mục gốc repo `hehehe`:
 ```env
 PORT=3000
 MONGO_URI=mongodb://localhost:27017/dau-truong-nhi-khoa
 ```
+*(Thay `MONGO_URI` tương ứng nếu dùng MongoDB Atlas ở Cách C).*
 
-### Bước 2: Cài thư viện
+### Bước 2: Cài thư viện & Chạy Backend
 ```bash
 yarn install
+
+# Chạy chế độ Dev (tự reload khi sửa code):
+yarn start:dev
+
+# Hoặc build & chạy chế độ Production (khuyên dùng khi chạy sự kiện thật):
+yarn build
+yarn start:prod
+
+# Chạy Unit Test kiểm tra state machine, timer & tính điểm:
+yarn test
 ```
 
-### Bước 3: Chạy Backend
-- **Chế độ Development (tự reload khi sửa code)**:
-  ```bash
-  yarn start:dev
-  ```
-- **Chế độ Production (khuyên dùng khi chạy sự kiện thật)**:
-  ```bash
-  yarn build
-  yarn start:prod
-  ```
-- **Chạy Unit Test kiểm tra luồng & state machine**:
-  ```bash
-  yarn test
-  ```
-
-Backend chạy thành công khi terminal hiện:
-```text
-[NestApplication] Nest application successfully started
-```
-API & WebSocket mặc định lắng nghe tại `http://localhost:3000`.
+Khi terminal báo `[NestApplication] Nest application successfully started`, Backend đã sẵn sàng tại `http://localhost:3000`.
 
 ---
 
-## 4. Cài đặt & Chạy Frontend (`hehe-fe`)
+## 4. Clone & Cấu hình Frontend (`hehe-fe`)
 
+Mở một terminal mới:
 ```bash
-cd <đường-dẫn-repo-hehe-fe>
+git clone https://github.com/haile1501/hehe-fe.git
+cd hehe-fe
 ```
 
-### Bước 1: Cấu hình file `.env`
+### Bước 1: Tạo file `.env`
 ```env
 VITE_API_URL=http://localhost:3000
 ```
 
-> **Chạy mạng LAN hội trường (nhiều máy thí sinh kết nối vào 1 máy chủ cục bộ)**:
-> 1. Tìm địa chỉ IP LAN của máy chạy Backend (ví dụ `192.168.1.50` qua lệnh `ipconfig getifaddr en0` trên macOS hoặc `ipconfig` trên Windows).
-> 2. Đặt trong `.env` của Frontend:
->    ```env
->    VITE_API_URL=http://192.168.1.50:3000
->    ```
-> 3. Chạy Frontend với cờ `--host` để các máy trong cùng Wi-Fi truy cập được:
->    ```bash
->    npm run dev -- --host
->    ```
-> 4. Các máy thí sinh truy cập: `http://192.168.1.50:5173/contestant/login?id=<MÃ_CUỘC_THI>`
-
-### Bước 2: Cài thư viện
+### Bước 2: Cài thư viện & Chạy Frontend
 ```bash
 npm install
+
+# Chạy chế độ Dev:
+npm run dev
+
+# Hoặc build & chạy bản Production tĩnh:
+npm run build
+npm run preview -- --host --port 5173
 ```
 
-### Bước 3: Chạy Frontend
-- **Chế độ Development**:
-  ```bash
-  npm run dev
-  ```
-  Mặc định mở tại `http://localhost:5173`. (Nếu muốn đổi cổng: `npx vite --port 5174`)
-
-- **Build & chạy bản Production tĩnh**:
-  ```bash
-  npm run build
-  npm run preview -- --host --port 5173
-  ```
+Mở trình duyệt vào `http://localhost:5173` (hệ thống tự chuyển sang `/admin/contests`).
 
 ---
 
-## 5. Deploy bằng Docker (Tuỳ chọn cho Production Server)
+## 5. Chạy Mạng LAN Hội trường (Nhiều máy thí sinh cùng kết nối)
 
-Frontend đã có sẵn `Dockerfile`, `docker-compose.yml` và `nginx.conf` (tự proxy `/api/` và `/socket.io/` sang container `backend:3000`).
+Khi dùng **1 laptop chủ** chạy cả MongoDB + BE + FE cho các đội thí sinh dùng laptop/tablet trong cùng mạng Wi-Fi:
 
-Khi deploy sau Nginx reverse proxy trên cùng domain (ví dụ `https://dautruong.example.com`):
-1. Build Backend image từ repo `hehehe`:
-   ```bash
-   docker build -t dtnk-backend .
+1. **Lấy địa chỉ IP LAN của máy chủ**:
+   - macOS: `ipconfig getifaddr en0`
+   - Windows: `ipconfig` (dòng *IPv4 Address*, ví dụ `192.168.1.50`)
+2. **Sửa `hehe-fe/.env`**:
+   ```env
+   VITE_API_URL=http://192.168.1.50:3000
    ```
-2. Build Frontend image từ repo `hehe-fe` với `VITE_API_URL` trỏ đúng domain API (hoặc `/api` nếu dùng proxy).
-3. Đảm bảo Nginx bật `Upgrade` & `Connection "Upgrade"` cho đường dẫn `/socket.io/` (đã cấu hình sẵn trong `nginx.conf`).
+3. **Khởi chạy BE & FE mở lắng nghe LAN**:
+   - Terminal 1 (Backend): `yarn build && yarn start:prod` *(mặc định lắng nghe `0.0.0.0:3000`)*
+   - Terminal 2 (Frontend): `npm run dev -- --host` *(hoặc `npm run build && npm run preview -- --host --port 5173`)*
+4. **Đường dẫn sử dụng**:
+   - Máy kỹ thuật (Admin): `http://localhost:5173/admin/contests`
+   - Máy chiếu phụ (mở từ nút *Mở Màn Hình Chiếu*): `http://localhost:5173/stage?id=<MÃ_CUỘC_THI>`
+   - Máy các đội thí sinh: `http://192.168.1.50:5173/contestant/login?id=<MÃ_CUỘC_THI>`
 
 ---
 
-## 6. Kiểm tra nhanh sau khi khởi chạy (Smoke Checklist)
+## 6. Deploy Production với Docker & Nginx (Tuỳ chọn)
 
-1. Mở `http://localhost:5173` → tự chuyển hướng sang `/admin/contests` (không bị 404).
-2. Vào tab **Ngân hàng Đề thi** → tạo đề thử → thêm câu hỏi V1, V2, V3 → bấm **Lưu đề thi** (hiện toast xanh thành công).
-3. Bấm **Tạo cuộc thi từ đề này** → thêm đội thi → bấm **Mở Màn Hình Chiếu** → kiểm tra góc trên hiển thị `Màn chiếu: 1 kết nối`.
-4. Copy link thí sinh mở tab khác → đăng nhập đội thi → kiểm tra hiển thị `Thí sinh online: 1/N`.
+Repo `hehe-fe` đã có sẵn `Dockerfile`, `docker-compose.yml` và `nginx.conf` (tự proxy `/api/` và `/socket.io/` sang container `backend:3000`).
+- Build Backend: `docker build -t dtnk-backend .` (trong `hehehe`)
+- Build Frontend: `docker build -t dtnk-frontend .` (trong `hehe-fe`, đặt `VITE_API_URL` trỏ đúng domain API)
+- Đảm bảo Nginx giữ header `Upgrade` & `Connection "Upgrade"` cho `/socket.io/` (đã cấu hình sẵn trong `nginx.conf`).
 
 ---
 
-## 7. Xử lý lỗi thường gặp
+## 7. Tổng hợp API & Socket.IO chính
 
-| Triệu chứng | Nguyên nhân & Cách khắc phục |
+### REST API (`/contest` & `/contest-structure`)
+- **Đề thi (`/contest-structure`)**: `GET /`, `POST /`, `GET /:id`, `POST /:id`, `DELETE /:id`
+- **Cuộc thi (`/contest/admin`)**:
+  - `GET /`, `POST /`, `GET /:id`, `DELETE /:id`
+  - `POST /:id/clone` — Nhân bản cuộc thi (giữ nguyên câu hỏi & đội để duyệt thử)
+  - `POST /:id/teams` — Cập nhật danh sách đội (giữ nguyên điểm/màu)
+  - `POST /:id/navigate` — Điều hướng 2 chiều & nhảy tự do (`next | prev | jump`)
+  - `POST /:id/reset` — Reset 3 cấp độ (`all | round | question`)
+  - `POST /:id/timer` — Đồng hồ đồng bộ (`start | pause | resume | reset | add`)
+  - `POST /:id/round1-score-override` — Điều chỉnh điểm khiếu nại Vòng 1
+  - `POST /:id/round2-star` — Điều khiển mở/đóng Ngôi sao Vòng 2 từ xa
+  - `POST /:id/round2-scores` — Lưu điểm riêng Vòng 2
+  - `POST /:id/round3-finalists` — Chọn 2 đội vào Chung kết Vòng 3
+  - `POST /:id/round3-scores` — Nhập điểm từng câu Vòng 3 & chuyển sang BXH 2 đội
+  - `POST /:id/settings` — Cài đặt `autoStartTimer`, `autoRevealOnTimeout`, `round3ScoreMode`, `stageOverlay`
+- **Thí sinh (`/contest/contestant`)**: `POST /login`, `POST /submit`
+
+### Socket.IO (Room-scoped theo `contestId`)
+- **Server → Room**: `contest-updated` (`{ contest, serverNow, cue }`), `presence-updated` (`{ admins, stages, teams }`), `play-sound`
+- **Client → Server**: `submit`, `next`, `prev`, `jump`, `timer-control`, `round2-star`, `update-settings`, `reset-contest`, `play-sound-admin`
+
+---
+
+## 8. Kiểm tra nhanh & Xử lý lỗi thường gặp
+
+### Smoke Checklist sau khi bật server
+1. Vào `http://localhost:5173` → tự chuyển hướng sang `/admin/contests`.
+2. Tạo 1 đề thi thử (V1, V2, V3) → bấm **Lưu đề thi** → **Tạo cuộc thi từ đề này**.
+3. Thêm đội thi → bấm **Mở Màn Hình Chiếu** → góc trên báo `Màn chiếu: 1 kết nối`.
+4. Copy link thí sinh mở tab khác → đăng nhập đội thi → góc trên báo `Thí sinh online: 1/N`.
+
+### Lỗi thường gặp
+| Lỗi | Cách khắc phục |
 |---|---|
-| `MongoServerSelectionError` khi chạy BE | Kiểm tra dịch vụ MongoDB đã bật chưa (`brew services list`) hoặc whitelist IP trên Atlas (`0.0.0.0/0`). |
-| Frontend báo lỗi mạng / không kết nối Socket | Kiểm tra `VITE_API_URL` trong `hehe-fe/.env` đã trỏ đúng port/IP của BE chưa; sau khi sửa `.env` cần khởi động lại `npm run dev`. |
-| Lỗi build Vite do phiên bản Node thấp | Chuyển sang Node 20 (`nvm use 20`) rồi chạy lại `npm install && npm run build`. |
-| Trình duyệt không phát ra tiếng khi mở Stage | Do chính sách Autoplay của trình duyệt — chọn mặc định `Loa máy này (1 máy)` trên trang Điều khiển, hoặc click 1 lần vào nút **"Bấm bật âm thanh"** trên cửa sổ Stage. |
+| `MongoServerSelectionError` | Bật dịch vụ MongoDB local (`brew services start mongodb-community`) hoặc whitelist IP `0.0.0.0/0` trên MongoDB Atlas. |
+| FE không kết nối được BE / Socket | Kiểm tra `VITE_API_URL` trong `hehe-fe/.env` đúng IP/port BE chưa; sửa `.env` xong cần restart `npm run dev`. |
+| Lỗi build Vite do Node cũ | Chạy `nvm use 20` rồi `npm install && npm run build`. |
+| Không nghe tiếng trên trình duyệt | Chọn `Loa máy này (1 máy)` dưới khung Live Preview trên trang Điều khiển, hoặc click nút **"Bấm bật âm thanh"** 1 lần trên cửa sổ Stage. |
