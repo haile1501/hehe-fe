@@ -1,196 +1,324 @@
-import { useSelector } from "@/redux/store";
-import { Box, Stack, Typography } from "@mui/material";
+import { Contest } from "@/types/contest";
+import { useSyncedTimer } from "@/hooks/use-synced-timer";
+import { getContrastColor, getRound3Finalists } from "@/utils/contest-steps";
 import { TimerDisplay } from "./round-1-question";
-import { Socket } from "socket.io-client";
-import { ReactNode, useEffect, useState } from "react";
-import { useAuth } from "@/contexts/auth-context";
+import { Box, Chip, Stack, Typography } from "@mui/material";
+import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
+import EditNoteIcon from "@mui/icons-material/EditNote";
+import { ReactNode } from "react";
 
 type Round3QuestionProps = {
-  socket: Socket | null;
+  contest: Contest;
+  clockOffset: number;
+  mode: "stage" | "contestant";
+  teamName?: string | null;
+  isPreview?: boolean;
+  onTimerTick?: (secondsLeft: number) => void;
 };
 
-export const Round3Question = (props: Round3QuestionProps) => {
-  const { socket } = props;
-  const { contestDetail } = useSelector((state) => state.contest);
-  const { username } = useAuth();
+export const Round3Question = ({
+  contest,
+  clockOffset,
+  mode,
+  teamName,
+  isPreview = false,
+  onTimerTick,
+}: Round3QuestionProps) => {
+  const qIdx = contest.round3.currentQuestion;
+  const currentQuestion = contest.round3.questions[qIdx];
+  const finalists = getRound3Finalists(contest);
+  const isFinalist =
+    mode === "stage" ||
+    !teamName ||
+    finalists.some((t) => t.name === teamName);
 
-  const isViewer = username === "viewer";
+  const timer = useSyncedTimer({
+    timer: contest.timer,
+    clockOffset,
+    onSecondTick: isPreview ? undefined : onTimerTick,
+  });
 
-  // State quản lý thời gian
-  const [timeLeft, setTimeLeft] = useState(0);
+  if (!currentQuestion) return null;
 
-  useEffect(() => {
-    if (socket) {
-      socket.on("start-timer", () => {
-        setTimeLeft(15);
-      });
-      socket.on("stop-timer", () => {
-        setTimeLeft(0);
-      });
+  const isAnswerVisible =
+    contest.currentState === "show-answer" ||
+    contest.currentState === "grading";
+  const isGrading = contest.currentState === "grading";
 
-      return () => {
-        socket.off("start-timer");
-        socket.off("stop-timer");
-      };
-    }
-  }, [socket]);
-
-  useEffect(() => {
-    setTimeLeft(0);
-  }, [contestDetail]);
-
-  useEffect(() => {
-    if (timeLeft <= 0) return;
-    const intervalId = setInterval(() => {
-      setTimeLeft((prev) => prev - 1);
-    }, 1000);
-
-    return () => clearInterval(intervalId);
-  }, [timeLeft]);
-
-  if (!contestDetail) return null;
-
-  const currentQuestion =
-    contestDetail.round3.questions[contestDetail.round3.currentQuestion];
+  const answerText =
+    currentQuestion.correctAnswer ||
+    currentQuestion.choices?.[0]?.text ||
+    "(Chưa cập nhật đáp án)";
 
   return (
     <Stack
-      width="100vw"
-      height="100vh"
-      direction="row"
-      spacing={4}
+      width="100%"
+      height="100%"
+      direction="column"
+      spacing={2.5}
       px={4}
-      py={8}
+      py={3.5}
       boxSizing="border-box"
     >
-      {/* CỘT TRÁI: PANEL CÂU HỎI (ARTICLE STYLE) */}
-      <Stack position="relative" flex={1} height="100%">
-        <Stack
-          width="100%"
-          height="100%"
-          position="absolute"
-          zIndex={3}
-          bottom={15}
-          right={15}
-          border="5px solid #000000"
-          sx={{ pointerEvents: "none" }}
-        />
-
-        <Stack
-          width="100%"
-          height="100%"
-          bgcolor="#A8D59C"
-          zIndex={2}
-          px={3}
-          py={3}
-          border="5px solid #000000"
-          boxSizing="border-box"
-        >
-          <Typography fontSize="1.5rem" fontWeight={700} color="#000" mb={3}>
-            CÂU HỎI {contestDetail.round3.currentQuestion + 1}:
-          </Typography>
-
-          {/* Container chính bọc nội dung như một bài báo */}
-          <Stack
-            direction="column" // Chuyển về column để text và ảnh xếp theo dòng chảy tự nhiên
-            spacing={3}
-            flex={1}
-            sx={{ overflowY: "auto" }} // Cho phép cuộn nếu nội dung quá dài
-            justifyContent="flex-start"
-          >
-            <Typography
-              fontSize="1.5rem" // Tăng nhẹ size chữ cho dễ đọc kiểu article
-              lineHeight={1.6}
+      {/* Top Header: Round 3 Finalists Bar */}
+      <Stack
+        direction="row"
+        alignItems="center"
+        justifyContent="space-between"
+        width="100%"
+      >
+        <Stack direction="row" spacing={1.5} alignItems="center">
+          <Chip
+            label={`VÒNG 3 • CHUNG KẾT • CÂU ${qIdx + 1} / ${contest.round3.questions.length}`}
+            sx={{
+              bgcolor: "#b91c1c",
+              color: "#fff",
+              fontWeight: 900,
+              fontSize: "1rem",
+              height: 40,
+              px: 1.5,
+              border: "2px solid rgba(255,255,255,0.5)",
+            }}
+          />
+          {!isFinalist && mode === "contestant" && (
+            <Chip
+              label="Chế độ theo dõi Vòng Chung Kết"
               sx={{
-                whiteSpace: "pre-wrap",
-                textAlign: "justify", // Căn đều hai bên cho giống bài báo
-                flex: 1,
+                bgcolor: "rgba(15, 23, 42, 0.8)",
+                color: "#fbbf24",
+                fontWeight: 700,
+                height: 38,
               }}
+            />
+          )}
+        </Stack>
+
+        <Stack direction="row" spacing={1.5} alignItems="center">
+          {finalists.map((t, idx) => (
+            <Stack
+              key={t.name}
+              direction="row"
+              spacing={1.5}
+              alignItems="center"
             >
-              {currentQuestion.question}
-            </Typography>
-            {currentQuestion.image && (
-              <Box
-                component="img"
-                src={currentQuestion.image}
+              <Chip
+                label={t.name}
                 sx={{
-                  alignSelf: "center", // Ảnh nằm giữa article
-                  width: "auto",
-                  maxWidth: "60%",
-                  maxHeight: "350px", // Giới hạn chiều cao ảnh để nhường chỗ cho text
-                  objectFit: "contain",
-                  bgcolor: "#fff",
-                  mb: 2,
+                  bgcolor: t.color || "#2f846f",
+                  color: getContrastColor(t.color),
+                  fontWeight: 800,
+                  fontSize: "0.95rem",
+                  height: 36,
+                  border: "2px solid rgba(255,255,255,0.7)",
+                }}
+              />
+              {idx === 0 && finalists.length > 1 && (
+                <Typography
+                  fontWeight={900}
+                  color="#fbbf24"
+                  sx={{ textShadow: "0 2px 6px rgba(0,0,0,0.6)" }}
+                >
+                  VS
+                </Typography>
+              )}
+            </Stack>
+          ))}
+        </Stack>
+      </Stack>
+
+      {/* Main Content Split */}
+      <Stack direction="row" spacing={4} flex={1} minHeight={0}>
+        {/* LEFT COLUMN: CASE-STUDY ARTICLE PANEL */}
+        <Stack position="relative" flex={1} height="100%" minHeight={0}>
+          <Stack
+            width="100%"
+            height="100%"
+            position="absolute"
+            zIndex={3}
+            bottom={10}
+            right={10}
+            border="4px solid #000000"
+            sx={{ pointerEvents: "none" }}
+          />
+
+          <Stack
+            width="100%"
+            height="100%"
+            bgcolor="#A8D59C"
+            zIndex={2}
+            px={3.5}
+            py={3}
+            border="4px solid #000000"
+            boxSizing="border-box"
+            minHeight={0}
+          >
+            <Typography fontSize="1.45rem" fontWeight={800} color="#0f172a" mb={2}>
+              CÂU HỎI {qIdx + 1}:
+            </Typography>
+
+            <Stack
+              direction="column"
+              spacing={2.5}
+              flex={1}
+              sx={{ overflowY: "auto", pr: 1 }}
+              justifyContent="flex-start"
+            >
+              <Typography
+                fontSize={{ xs: "1.15rem", md: "1.48rem" }}
+                lineHeight={1.6}
+                color="#111827"
+                fontWeight={500}
+                sx={{
+                  whiteSpace: "pre-wrap",
+                  textAlign: "justify",
+                }}
+              >
+                {currentQuestion.question}
+              </Typography>
+              {currentQuestion.image && (
+                <Box
+                  component="img"
+                  src={currentQuestion.image}
+                  alt="case study"
+                  sx={{
+                    alignSelf: "center",
+                    width: "auto",
+                    maxWidth: "70%",
+                    maxHeight: "320px",
+                    objectFit: "contain",
+                    bgcolor: "#fff",
+                    p: 1,
+                    borderRadius: 2,
+                    boxShadow: 2,
+                  }}
+                />
+              )}
+            </Stack>
+          </Stack>
+
+          <Stack
+            width="100%"
+            height="100%"
+            bgcolor="#000000"
+            position="absolute"
+            zIndex={1}
+            top={10}
+            left={10}
+          />
+        </Stack>
+
+        {/* RIGHT COLUMN: SYNCED TIMER + ANSWER PANEL */}
+        <Stack
+          width="28%"
+          minWidth={260}
+          height="100%"
+          justifyContent="space-between"
+          alignItems="center"
+          spacing={3}
+        >
+          <Stack alignItems="center" spacing={1.5} width="100%">
+            <TimerDisplay
+              time={timer.remainingSeconds}
+              status={timer.status}
+              size="large"
+            />
+            <Chip
+              label={
+                timer.isRunning
+                  ? "ĐANG TÍNH GIỜ"
+                  : timer.isPaused
+                    ? "TẠM DỪNG"
+                    : timer.isEnded
+                      ? "HẾT GIỜ"
+                      : `SẴN SÀNG (${timer.duration}s)`
+              }
+              size="small"
+              sx={{
+                bgcolor: timer.isRunning
+                  ? "#16a34a"
+                  : timer.isPaused
+                    ? "#d97706"
+                    : "rgba(15, 23, 42, 0.8)",
+                color: "#fff",
+                fontWeight: 800,
+              }}
+            />
+          </Stack>
+
+          {/* Answer Box — shown cleanly in show-answer AND stays cleanly shown during grading */}
+          <Box width="100%" flex={1} maxHeight="56%" display="flex" flexDirection="column" justifyContent="flex-end" gap={1.5}>
+            {isAnswerVisible && (
+              <AnswerGreenPanel>
+                <Stack
+                  alignItems="center"
+                  textAlign="center"
+                  spacing={1.5}
+                  sx={{ overflowY: "auto", maxHeight: "100%", py: 1 }}
+                >
+                  <Stack direction="row" spacing={0.8} alignItems="center">
+                    <CheckCircleOutlineIcon sx={{ color: "#15803d" }} />
+                    <Typography
+                      fontSize="1.05rem"
+                      fontWeight={900}
+                      color="#15803d"
+                      sx={{ textTransform: "uppercase", letterSpacing: 1 }}
+                    >
+                      Đáp án chính thức
+                    </Typography>
+                  </Stack>
+                  <Typography
+                    fontSize={{ xs: "1.15rem", md: "1.45rem" }}
+                    fontWeight={800}
+                    color="#0f172a"
+                    sx={{ whiteSpace: "pre-wrap" }}
+                  >
+                    {answerText}
+                  </Typography>
+                </Stack>
+              </AnswerGreenPanel>
+            )}
+
+            {isGrading && (
+              <Chip
+                icon={<EditNoteIcon sx={{ color: "#fff !important" }} />}
+                label="Ban Giám Khảo đang tổng hợp điểm..."
+                sx={{
+                  bgcolor: "rgba(234, 88, 12, 0.94)",
+                  color: "#fff",
+                  fontWeight: 800,
+                  height: 40,
+                  fontSize: "0.95rem",
+                  boxShadow: 4,
                 }}
               />
             )}
-          </Stack>
+          </Box>
         </Stack>
-
-        <Stack
-          width="100%"
-          height="100%"
-          bgcolor="#000000"
-          position="absolute"
-          zIndex={1}
-          top={15}
-          left={15}
-        />
-      </Stack>
-
-      {/* CỘT PHẢI: TIMER VÀ ĐÁP ÁN (Giữ nguyên cấu trúc của bạn) */}
-      <Stack
-        width="23%"
-        height="100%"
-        justifyContent="space-between"
-        alignItems="center"
-      >
-        {isViewer && (
-          <Stack width="100%" alignItems="center">
-            <TimerDisplay time={timeLeft} />
-          </Stack>
-        )}
-
-        <Box width="100%" height="40%">
-          {contestDetail?.currentState === "show-answer" && (
-            <GreenPanel>
-              <Stack alignItems="center" textAlign="center" spacing={1}>
-                <Typography
-                  fontSize="1.1rem"
-                  fontWeight={700}
-                  color="#2f846f"
-                  sx={{ textTransform: "uppercase" }}
-                >
-                  Đáp án
-                </Typography>
-                <Typography fontSize="1.4rem" color="#000">
-                  {currentQuestion.correctAnswer}
-                </Typography>
-              </Stack>
-            </GreenPanel>
-          )}
-        </Box>
       </Stack>
     </Stack>
   );
 };
 
-// Component Panel Đáp án với Clip-path tùy chỉnh
-const GreenPanel = ({ children }: { children: ReactNode }) => {
+const AnswerGreenPanel = ({ children }: { children: ReactNode }) => {
   return (
     <Box
       sx={{
         position: "relative",
         width: "100%",
-        height: "100%",
-        backgroundColor: "#000", // Màu viền ngoài đen
+        flex: 1,
+        backgroundColor: "#000",
         borderRadius: "0 35px 0 35px",
         clipPath:
           "polygon(35px 0%, 100% 0%, 100% calc(100% - 35px), calc(100% - 35px) 100%, 0% 100%, 0% 35px)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        p: "5px", // Tạo độ dày cho viền đen
+        p: "5px",
+        animation: "revealPop 0.35s ease-out",
+        "@keyframes revealPop": {
+          from: { opacity: 0, transform: "scale(0.92)" },
+          to: { opacity: 1, transform: "scale(1)" },
+        },
       }}
     >
       <Box
@@ -204,7 +332,8 @@ const GreenPanel = ({ children }: { children: ReactNode }) => {
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          px: 4,
+          px: 3,
+          py: 2,
         }}
       >
         {children}

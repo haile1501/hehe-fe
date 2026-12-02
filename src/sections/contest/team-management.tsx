@@ -10,28 +10,45 @@ import {
   DialogContentText,
   DialogTitle,
   InputAdornment,
+  Chip,
+  IconButton,
+  Tooltip,
+  Alert,
 } from "@mui/material";
-
 import AddIcon from "@mui/icons-material/Add";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteIcon from "@mui/icons-material/Delete";
 import SaveIcon from "@mui/icons-material/Save";
 import CloseIcon from "@mui/icons-material/Close";
 import PaletteIcon from "@mui/icons-material/Palette";
-
-import { dispatch, useSelector } from "@/redux/store";
+import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import { useDispatch, useSelector } from "@/redux/store";
 import { useEffect, useState } from "react";
 import { updateTeams } from "@/redux/slices/contest";
+import { Team } from "@/types/contest";
+import { useNotify } from "@/contexts/notification-context";
 
-interface Team {
-  name: string;
-  password: string;
-  totalScore: number;
-  color: string;
-}
+const PALETTE = [
+  "#2f846f",
+  "#1976d2",
+  "#e65100",
+  "#7b1fa2",
+  "#c62828",
+  "#00838f",
+];
 
-export const TeamManagement = () => {
+type TeamManagementProps = {
+  compact?: boolean;
+  onSaved?: () => void;
+};
+
+export const TeamManagement = ({
+  compact = false,
+  onSaved,
+}: TeamManagementProps) => {
   const { contestDetail } = useSelector((state) => state.contest);
+  const dispatch = useDispatch();
+  const notify = useNotify();
 
   const [draftTeams, setDraftTeams] = useState<Team[]>([]);
   const [draftTeam, setDraftTeam] = useState<Team | null>(null);
@@ -39,65 +56,79 @@ export const TeamManagement = () => {
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const isStarted = contestDetail?.isStarted || false;
-
   useEffect(() => {
     if (contestDetail?.teams) {
-      // Đảm bảo các team cũ nếu chưa có màu sẽ có màu mặc định
-      const teamsWithColor = contestDetail.teams.map((t: Team) => ({
-        ...t,
-        color: t.color || "#3f51b5",
-      }));
-      setDraftTeams(teamsWithColor);
+      setDraftTeams(
+        contestDetail.teams.map((t, idx) => ({
+          ...t,
+          color: t.color || PALETTE[idx % PALETTE.length],
+        })),
+      );
     }
-  }, [contestDetail]);
+  }, [contestDetail?.teams]);
 
   if (!contestDetail) {
-    return <Typography>Không tìm thấy contest</Typography>;
+    return <Typography>Không tìm thấy cuộc thi</Typography>;
   }
 
   const handleAddTeam = () => {
-    if (isStarted) return;
     setEditingIndex(null);
-    // Khởi tạo team mới với màu mặc định
-    setDraftTeam({ name: "", password: "", totalScore: 0, color: "#3f51b5" });
+    setDraftTeam({
+      name: "",
+      password: "",
+      totalScore: 0,
+      color: PALETTE[draftTeams.length % PALETTE.length],
+    });
   };
 
   const handleEditTeam = (index: number) => {
-    if (isStarted) return;
     setEditingIndex(index);
-    setDraftTeam(draftTeams[index]);
+    setDraftTeam({ ...draftTeams[index] });
   };
 
   const handleSaveDraft = () => {
-    if (!draftTeam || isStarted) return;
+    if (!draftTeam) return;
+    const trimmedName = draftTeam.name.trim();
+    const trimmedPassword = draftTeam.password.trim();
 
-    if (!draftTeam.name.trim()) {
-      alert("Vui lòng nhập tên đội");
+    if (!trimmedName) {
+      notify.warning("Vui lòng nhập tên đội");
+      return;
+    }
+    if (!trimmedPassword) {
+      notify.warning("Vui lòng nhập mật khẩu");
       return;
     }
 
-    if (!draftTeam.password.trim()) {
-      alert("Vui lòng nhập mật khẩu");
+    const duplicate = draftTeams.some(
+      (t, i) =>
+        i !== editingIndex &&
+        t.name.trim().toLowerCase() === trimmedName.toLowerCase(),
+    );
+    if (duplicate) {
+      notify.warning("Tên đội đã tồn tại!");
       return;
     }
 
-    let updatedTeams;
+    const cleanTeam: Team = {
+      ...draftTeam,
+      name: trimmedName,
+      password: trimmedPassword,
+    };
+
     if (editingIndex !== null) {
-      updatedTeams = draftTeams.map((team, i) =>
-        i === editingIndex ? draftTeam : team,
+      setDraftTeams((prev) =>
+        prev.map((team, i) => (i === editingIndex ? cleanTeam : team)),
       );
     } else {
-      updatedTeams = [...draftTeams, draftTeam];
+      setDraftTeams((prev) => [...prev, cleanTeam]);
     }
 
-    setDraftTeams(updatedTeams);
     setDraftTeam(null);
     setEditingIndex(null);
   };
 
   const handleDeleteDraft = (index: number) => {
-    if (isStarted) return;
     setDraftTeams((prev) => prev.filter((_, i) => i !== index));
     setDeleteIndex(null);
   };
@@ -106,131 +137,147 @@ export const TeamManagement = () => {
     try {
       setLoading(true);
       await dispatch(updateTeams(contestDetail._id, draftTeams));
-      alert("Lưu đội thành công 🎉");
-    } catch (error: any) {
-      alert(error.message || "Có lỗi xảy ra");
+      notify.success("Đã lưu danh sách đội thi!");
+      onSaved?.();
+    } catch {
+      notify.error("Lỗi khi lưu danh sách đội thi");
     } finally {
       setLoading(false);
     }
   };
 
+  const copyTeamCreds = (team: Team) => {
+    const loginUrl = `${window.location.origin}/contestant/login?id=${contestDetail._id}`;
+    navigator.clipboard.writeText(
+      `Link: ${loginUrl}\nMã cuộc thi: ${contestDetail._id}\nTên đội: ${team.name}\nMật khẩu: ${team.password}`,
+    );
+    notify.info(`Đã copy thông tin đăng nhập đội "${team.name}"`);
+  };
+
   return (
-    <Stack spacing={3} mt={4}>
-      <Typography variant="h5">Quản lý đội thi</Typography>
+    <Stack spacing={2}>
+      {contestDetail.isStarted && (
+        <Alert severity="info" sx={{ py: 0.5 }}>
+          Cuộc thi đang diễn ra — bạn vẫn có thể chỉnh sửa mật khẩu, màu sắc hoặc
+          thêm đội khẩn cấp mà không làm mất điểm số hiện có.
+        </Alert>
+      )}
 
-      {/* ===== LIST TEAM ===== */}
-      {draftTeams.map((team, idx) => (
-        <Box
-          key={idx}
-          sx={{
-            p: 2,
-            border: "1px solid #ddd",
-            borderRadius: 2,
-            borderLeft: `6px solid ${team.color || "#ccc"}`, // Hiển thị màu ở viền trái cho đẹp
-          }}
-        >
-          <Stack
-            direction="row"
-            justifyContent="space-between"
-            alignItems="center"
+      {draftTeams.length === 0 && !draftTeam && (
+        <Alert severity="warning">
+          Chưa có đội thi nào. Hãy thêm ít nhất 2 đội trước khi bắt đầu!
+        </Alert>
+      )}
+
+      <Stack spacing={1.2}>
+        {draftTeams.map((team, idx) => (
+          <Box
+            key={`${team.name}-${idx}`}
+            sx={{
+              p: compact ? 1.4 : 2,
+              border: "1px solid #e2e8f0",
+              borderRadius: 2,
+              bgcolor: "#fff",
+              borderLeft: `6px solid ${team.color || "#2f846f"}`,
+            }}
           >
-            <Box>
-              <Stack direction="row" spacing={1} alignItems="center">
-                <Box
-                  sx={{
-                    width: 14,
-                    height: 14,
-                    borderRadius: "50%",
-                    backgroundColor: team.color,
-                  }}
-                />
-                <Typography fontWeight={600}>{team.name}</Typography>
+            <Stack
+              direction="row"
+              justifyContent="space-between"
+              alignItems="center"
+              gap={1}
+            >
+              <Box>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <Typography fontWeight={800} variant="body1">
+                    {team.name}
+                  </Typography>
+                  <Chip
+                    size="small"
+                    label={`${team.totalScore ?? 0}đ`}
+                    sx={{ height: 22, fontWeight: 700 }}
+                  />
+                </Stack>
+                <Typography variant="caption" color="text.secondary">
+                  Mật khẩu: <strong>{team.password}</strong>
+                </Typography>
+              </Box>
+
+              <Stack direction="row" spacing={0.5} alignItems="center">
+                <Tooltip title="Copy link & mật khẩu cho đội">
+                  <IconButton size="small" onClick={() => copyTeamCreds(team)}>
+                    <ContentCopyIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+                <IconButton
+                  size="small"
+                  color="primary"
+                  onClick={() => handleEditTeam(idx)}
+                >
+                  <EditIcon fontSize="small" />
+                </IconButton>
+                <IconButton
+                  size="small"
+                  color="error"
+                  onClick={() => setDeleteIndex(idx)}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
               </Stack>
-              <Typography variant="body2" color="text.secondary">
-                Password: {team.password}
-              </Typography>
-            </Box>
-
-            <Stack direction="row" spacing={1}>
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<EditIcon />}
-                onClick={() => handleEditTeam(idx)}
-                disabled={isStarted}
-              >
-                Sửa
-              </Button>
-
-              <Button
-                size="small"
-                color="error"
-                variant="outlined"
-                startIcon={<DeleteIcon />}
-                onClick={() => setDeleteIndex(idx)}
-                disabled={isStarted}
-              >
-                Xoá
-              </Button>
             </Stack>
-          </Stack>
-        </Box>
-      ))}
+          </Box>
+        ))}
+      </Stack>
 
-      {/* ===== ADD BUTTON ===== */}
       {!draftTeam && (
         <Button
-          variant="contained"
+          variant="outlined"
+          size="small"
           startIcon={<AddIcon />}
           onClick={handleAddTeam}
-          disabled={isStarted}
-          sx={{ alignSelf: "flex-start" }}
+          sx={{ alignSelf: "flex-start", fontWeight: 700 }}
         >
-          Thêm đội
+          Thêm đội thi
         </Button>
       )}
 
-      {/* ===== FORM ADD / EDIT ===== */}
       {draftTeam && (
         <Box
           sx={{
-            p: 3,
-            border: "1px dashed #aaa",
+            p: 2,
+            border: "1px dashed #94a3b8",
             borderRadius: 2,
-            bgcolor: "#f9f9f9",
+            bgcolor: "#f8fafc",
           }}
         >
-          <Typography variant="subtitle1" fontWeight={700} mb={2}>
+          <Typography variant="subtitle2" fontWeight={800} mb={1.5}>
             {editingIndex !== null ? "Chỉnh sửa đội" : "Tạo đội mới"}
           </Typography>
 
-          <Stack spacing={2}>
+          <Stack spacing={1.5}>
             <TextField
               fullWidth
+              size="small"
               label="Tên đội"
-              disabled={isStarted}
               value={draftTeam.name}
               onChange={(e) =>
                 setDraftTeam({ ...draftTeam, name: e.target.value })
               }
             />
-
             <TextField
               fullWidth
-              label="Password"
-              disabled={isStarted}
+              size="small"
+              label="Mật khẩu đăng nhập"
               value={draftTeam.password}
               onChange={(e) =>
                 setDraftTeam({ ...draftTeam, password: e.target.value })
               }
             />
-
-            {/* Color Picker Field */}
             <TextField
               fullWidth
-              label="Màu sắc đại diện"
+              size="small"
+              label="Màu đại diện"
               type="color"
-              disabled={isStarted}
               value={draftTeam.color}
               onChange={(e) =>
                 setDraftTeam({ ...draftTeam, color: e.target.value })
@@ -242,20 +289,19 @@ export const TeamManagement = () => {
                   </InputAdornment>
                 ),
               }}
-              helperText="Chọn màu sắc để phân biệt đội trên bảng xếp hạng"
             />
 
-            <Stack direction="row" spacing={2} pt={1}>
+            <Stack direction="row" spacing={1}>
               <Button
+                size="small"
                 variant="contained"
                 startIcon={<SaveIcon />}
                 onClick={handleSaveDraft}
-                disabled={isStarted}
               >
                 Xác nhận
               </Button>
-
               <Button
+                size="small"
                 variant="outlined"
                 color="error"
                 startIcon={<CloseIcon />}
@@ -264,39 +310,35 @@ export const TeamManagement = () => {
                   setEditingIndex(null);
                 }}
               >
-                Huỷ bỏ
+                Huỷ
               </Button>
             </Stack>
           </Stack>
         </Box>
       )}
 
-      <hr style={{ border: "0.5px solid #eee", width: "100%" }} />
-
-      {/* ===== SAVE TO SERVER BUTTON ===== */}
       <Button
         variant="contained"
         color="success"
-        size="large"
         onClick={handleSaveToServer}
-        disabled={loading || isStarted || draftTeams.length === 0}
-        sx={{ fontWeight: "bold" }}
+        disabled={loading}
+        startIcon={<SaveIcon />}
+        sx={{ fontWeight: 800 }}
       >
-        {loading ? "Đang xử lý..." : "Lưu tất cả thay đổi lên hệ thống"}
+        {loading ? "Đang lưu..." : "Lưu danh sách đội lên hệ thống"}
       </Button>
 
-      {/* ===== DELETE CONFIRM ===== */}
       <Dialog open={deleteIndex !== null} onClose={() => setDeleteIndex(null)}>
         <DialogTitle>Xác nhận xoá đội</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            Hành động này sẽ xoá đội{" "}
+            Xoá đội{" "}
             <b>{deleteIndex !== null && draftTeams[deleteIndex]?.name}</b> khỏi
-            danh sách tạm thời. Bạn vẫn cần nhấn "Lưu tất cả" để hoàn tất.
+            danh sách? Hãy bấm "Lưu danh sách đội" để áp dụng.
           </DialogContentText>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setDeleteIndex(null)}>Hủy</Button>
+          <Button onClick={() => setDeleteIndex(null)}>Huỷ</Button>
           <Button
             color="error"
             variant="contained"
@@ -304,7 +346,7 @@ export const TeamManagement = () => {
               deleteIndex !== null && handleDeleteDraft(deleteIndex)
             }
           >
-            Đồng ý xoá
+            Xoá
           </Button>
         </DialogActions>
       </Dialog>

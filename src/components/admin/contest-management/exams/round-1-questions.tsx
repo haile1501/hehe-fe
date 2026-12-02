@@ -10,39 +10,44 @@ import {
   DialogContent,
   DialogContentText,
   DialogActions,
+  IconButton,
+  Paper,
+  Chip,
+  Tooltip,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import SaveIcon from "@mui/icons-material/Save";
 import CloseIcon from "@mui/icons-material/Close";
 import DeleteIcon from "@mui/icons-material/Delete";
 import EditIcon from "@mui/icons-material/Edit";
+import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
+import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import { useDispatch, useSelector } from "@/redux/store";
 import { useState } from "react";
 import { QuestionType } from "@/types/question";
 import { Exam } from "@/types/exam";
 import { updateEdittingExam } from "@/redux/slices/exam";
+import { useNotify } from "@/contexts/notification-context";
 
 const uploadToCloudinary = async (file: File) => {
   const formData = new FormData();
   formData.append("file", file);
-  formData.append("upload_preset", "harryle"); // Thay bằng preset của bạn
+  formData.append("upload_preset", "harryle");
 
   const res = await fetch(
     "https://api.cloudinary.com/v1_1/dfo2moaod/image/upload",
-    {
-      method: "POST",
-      body: formData,
-    },
+    { method: "POST", body: formData },
   );
   const data = await res.json();
-  return data.secure_url; // Trả về URL ảnh
+  return data.secure_url as string;
 };
 
 export const Round1Questions = () => {
   const { edittingExam } = useSelector((state) => state.exam);
   const dispatch = useDispatch();
+  const notify = useNotify();
 
-  const [draftQuestions, setDraftQuestions] = useState<QuestionType[]>([]);
+  const [draft, setDraft] = useState<QuestionType | null>(null);
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
   const [editingIndex, setEditingIndex] = useState<number | null>(null);
 
@@ -50,508 +55,376 @@ export const Round1Questions = () => {
     return <Typography>Không tìm thấy đề thi</Typography>;
   }
 
-  const handleImageChange = async (qIndex: number, file: File | null) => {
-    // Nếu file là null (người dùng bấm X), cập nhật state thành chuỗi rỗng và thoát
+  const questions = edittingExam.round1?.questions || [];
+
+  const updateQuestionsList = (nextQuestions: QuestionType[]) => {
+    const updatedExam: Exam = {
+      ...edittingExam,
+      round1: { ...edittingExam.round1, questions: nextQuestions },
+    };
+    dispatch(updateEdittingExam(updatedExam));
+  };
+
+  const handleImageChange = async (file: File | null) => {
+    if (!draft) return;
     if (!file) {
-      setDraftQuestions((prev) => {
-        const updated = [...prev];
-        updated[qIndex].image = ""; // Xóa URL ảnh hiện tại
-        return updated;
-      });
+      setDraft({ ...draft, image: "" });
       return;
     }
-
-    // Nếu có file thì mới tiến hành upload
     try {
       const imageUrl = await uploadToCloudinary(file);
-      setDraftQuestions((prev) => {
-        const updated = [...prev];
-        updated[qIndex].image = imageUrl;
-        return updated;
-      });
-    } catch (error) {
-      alert("Upload ảnh thất bại!");
+      setDraft((prev) => (prev ? { ...prev, image: imageUrl } : null));
+      notify.success("Đã tải ảnh lên!");
+    } catch {
+      notify.error("Upload ảnh thất bại!");
     }
   };
 
-  // ================= ADD =================
   const handleAddQuestion = () => {
-    if (editingIndex !== null) return;
-
-    const newQuestion: QuestionType = {
+    setEditingIndex(null);
+    setDraft({
       question: "",
-      choices: [],
+      choices: [
+        { label: "A", text: "" },
+        { label: "B", text: "" },
+        { label: "C", text: "" },
+        { label: "D", text: "" },
+      ],
       correctAnswer: "A",
       time: 30,
       teamAnswers: [],
-    };
-
-    setDraftQuestions([newQuestion]);
+      explanation: "",
+    });
   };
 
-  // ================= EDIT =================
   const handleEditQuestion = (index: number) => {
-    const questionToEdit = edittingExam.round1?.questions[index];
-
-    if (!questionToEdit) return;
-
-    // Deep clone tránh mutate
-    const cloned = JSON.parse(JSON.stringify(questionToEdit));
-
-    setDraftQuestions([cloned]);
+    const q = questions[index];
+    if (!q) return;
+    setDraft(JSON.parse(JSON.stringify(q)));
     setEditingIndex(index);
   };
 
-  // ================= INPUT HANDLERS =================
-  const handleQuestionChange = (qIndex: number, value: string) => {
-    setDraftQuestions((prev) => {
-      const updated = [...prev];
-      updated[qIndex].question = value;
-      return updated;
-    });
+  const handleMove = (index: number, dir: -1 | 1) => {
+    const target = index + dir;
+    if (target < 0 || target >= questions.length) return;
+    const next = [...questions];
+    [next[index], next[target]] = [next[target], next[index]];
+    updateQuestionsList(next);
   };
 
-  const handleTimeChange = (qIndex: number, value: number) => {
-    setDraftQuestions((prev) => {
-      const updated = [...prev];
-      updated[qIndex].time = value > 0 ? value : 1;
-      return updated;
-    });
+  const handleRemoveChoice = (cIndex: number) => {
+    if (!draft) return;
+    const filtered = draft.choices
+      .filter((_, idx) => idx !== cIndex)
+      .map((c, idx) => ({ ...c, label: String.fromCharCode(65 + idx) }));
+    const nextCorrect = filtered.some((c) => c.label === draft.correctAnswer)
+      ? draft.correctAnswer
+      : filtered[0]?.label || "A";
+    setDraft({ ...draft, choices: filtered, correctAnswer: nextCorrect });
   };
 
-  const handleAddChoice = (qIndex: number) => {
-    setDraftQuestions((prev) => {
-      const updated = [...prev];
-      const label = String.fromCharCode(65 + updated[qIndex].choices.length);
-      updated[qIndex].choices.push({ label, text: "" });
-      return updated;
-    });
-  };
-
-  const handleChoiceChange = (
-    qIndex: number,
-    cIndex: number,
-    value: string,
-  ) => {
-    setDraftQuestions((prev) => {
-      const updated = [...prev];
-      updated[qIndex].choices[cIndex].text = value;
-      return updated;
-    });
-  };
-
-  const handleCorrectChange = (qIndex: number, label: string) => {
-    setDraftQuestions((prev) => {
-      const updated = [...prev];
-      updated[qIndex].correctAnswer = label;
-      return updated;
-    });
-  };
-
-  // ================= SAVE =================
-  const handleSaveQuestion = (qIndex: number) => {
-    const question = draftQuestions[qIndex];
-
-    if (!question.question.trim()) return;
-    if (question.choices.length < 2) return;
-
-    let updatedQuestions = [...(edittingExam.round1?.questions || [])];
-
-    if (editingIndex !== null) {
-      updatedQuestions[editingIndex] = question;
-    } else {
-      updatedQuestions.push(question);
+  const handleSaveDraft = () => {
+    if (!draft) return;
+    if (!draft.question.trim()) {
+      notify.warning("Vui lòng nhập nội dung câu hỏi");
+      return;
     }
-
-    const updatedExam: Exam = {
-      ...edittingExam,
-      round1: {
-        ...edittingExam.round1,
-        questions: updatedQuestions,
-      },
-    };
-
-    dispatch(updateEdittingExam(updatedExam));
-
-    setDraftQuestions([]);
+    if (draft.choices.length < 2) {
+      notify.warning("Cần tối thiểu 2 đáp án lựa chọn");
+      return;
+    }
+    const next = [...questions];
+    if (editingIndex !== null) {
+      next[editingIndex] = draft;
+    } else {
+      next.push(draft);
+    }
+    updateQuestionsList(next);
+    setDraft(null);
     setEditingIndex(null);
+    notify.info('Đã cập nhật câu hỏi (nhớ bấm "Lưu đề thi" để lưu lên máy chủ)');
   };
 
-  // ================= CANCEL =================
-  const handleCancelQuestion = () => {
-    setDraftQuestions([]);
-    setEditingIndex(null);
-  };
-
-  // ================= DELETE =================
-  const handleDeleteSavedQuestion = (qIndex: number) => {
-    const updatedExam: Exam = {
-      ...edittingExam,
-      round1: {
-        ...edittingExam.round1,
-        questions: edittingExam.round1.questions.filter((_, i) => i !== qIndex),
-      },
-    };
-
-    dispatch(updateEdittingExam(updatedExam));
-    setDeleteIndex(null);
-  };
-
-  // ================= UI =================
-  return (
-    <Stack spacing={3}>
-      {/* ===== SAVED QUESTIONS ===== */}
-      <Box>
-        <Typography variant="h6">Danh sách câu hỏi</Typography>
-
-        {edittingExam.round1?.questions.map((q, idx) => (
-          <Box key={idx} sx={{ mb: 2 }}>
-            <Box
-              sx={{
-                p: 2,
-                border: "1px solid #ddd",
-                borderRadius: 2,
-                background: editingIndex === idx ? "#fff8e1" : "transparent",
-              }}
-            >
-              <Stack direction="row" justifyContent="space-between">
-                <Typography fontWeight={600} sx={{ whiteSpace: "pre-wrap" }}>
-                  Câu {idx + 1}: {q.question} ({q.time}s)
-                </Typography>
-
-                <Stack direction="row" spacing={1}>
-                  <Button
-                    size="small"
-                    variant="outlined"
-                    startIcon={<EditIcon />}
-                    onClick={() => handleEditQuestion(idx)}
-                  >
-                    Sửa
-                  </Button>
-
-                  <Button
-                    size="small"
-                    color="error"
-                    variant="outlined"
-                    startIcon={<DeleteIcon />}
-                    onClick={() => setDeleteIndex(idx)}
-                  >
-                    Xoá
-                  </Button>
-                </Stack>
-              </Stack>
-
-              {q.image && (
-                <Box
-                  component="img"
-                  src={q.image}
-                  sx={{
-                    mt: 1,
-                    maxWidth: 300,
-                    borderRadius: 1,
-                    display: "block",
-                  }}
-                />
-              )}
-
-              <Stack sx={{ mt: 1 }}>
-                {q.choices.map((c) => (
-                  <Typography key={c.label}>
-                    {c.label}. {c.text}{" "}
-                    {q.correctAnswer === c.label && (
-                      <strong>(Đáp án đúng)</strong>
-                    )}
-                  </Typography>
-                ))}
-              </Stack>
-            </Box>
-
-            {/* ===== DRAFT EDITOR (ngay dưới câu hỏi đang edit) ===== */}
-            {editingIndex === idx &&
-              draftQuestions.map((q, qIndex) => (
-                <Box
-                  key={qIndex}
-                  sx={{
-                    p: 2,
-                    mt: 2,
-                    border: "1px dashed #aaa",
-                    borderRadius: 2,
-                  }}
-                >
-                  <TextField
-                    fullWidth
-                    label="Nội dung câu hỏi"
-                    value={q.question}
-                    onChange={(e) =>
-                      handleQuestionChange(qIndex, e.target.value)
-                    }
-                    sx={{ mb: 2 }}
-                    multiline
-                    rows={5}
-                  />
-
-                  <Stack spacing={1} sx={{ mb: 2 }}>
-                    <Button variant="outlined" component="label">
-                      Tải ảnh lên
-                      <input
-                        type="file"
-                        hidden
-                        accept="image/*"
-                        onChange={(e) =>
-                          e.target.files &&
-                          handleImageChange(qIndex, e.target.files[0])
-                        }
-                      />
-                    </Button>
-
-                    {q.image && (
-                      <Box sx={{ position: "relative", width: 200 }}>
-                        <img
-                          src={q.image}
-                          alt="Preview"
-                          style={{ width: "100%", borderRadius: 8 }}
-                        />
-                        <Button
-                          size="small"
-                          color="error"
-                          onClick={() => handleImageChange(qIndex, null)}
-                          sx={{
-                            minWidth: 0,
-                            position: "absolute",
-                            top: 5,
-                            right: 5,
-                            bgcolor: "white",
-                          }}
-                        >
-                          X
-                        </Button>
-                      </Box>
-                    )}
-                  </Stack>
-
-                  <TextField
-                    type="number"
-                    label="Thời gian (giây)"
-                    value={q.time}
-                    onChange={(e) =>
-                      handleTimeChange(qIndex, Number(e.target.value))
-                    }
-                    sx={{ mb: 2 }}
-                    inputProps={{ min: 1 }}
-                  />
-
-                  <Stack spacing={1}>
-                    {q.choices.map((choice, cIndex) => (
-                      <Stack
-                        key={cIndex}
-                        direction="row"
-                        alignItems="center"
-                        spacing={1}
-                      >
-                        <Radio
-                          checked={q.correctAnswer === choice.label}
-                          onChange={() =>
-                            handleCorrectChange(qIndex, choice.label)
-                          }
-                        />
-                        <Typography>{choice.label}.</Typography>
-                        <TextField
-                          size="small"
-                          placeholder={`Choice ${choice.label}`}
-                          value={choice.text}
-                          onChange={(e) =>
-                            handleChoiceChange(qIndex, cIndex, e.target.value)
-                          }
-                        />
-                      </Stack>
-                    ))}
-
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      startIcon={<AddIcon />}
-                      onClick={() => handleAddChoice(qIndex)}
-                      sx={{ mt: 1 }}
-                    >
-                      Thêm lựa chọn
-                    </Button>
-                  </Stack>
-
-                  <Stack direction="row" spacing={2} sx={{ mt: 2 }}>
-                    <Button
-                      variant="contained"
-                      startIcon={<SaveIcon />}
-                      onClick={() => handleSaveQuestion(qIndex)}
-                    >
-                      Cập nhật
-                    </Button>
-
-                    <Button
-                      color="error"
-                      variant="outlined"
-                      startIcon={<CloseIcon />}
-                      onClick={handleCancelQuestion}
-                    >
-                      Huỷ
-                    </Button>
-                  </Stack>
-                </Box>
-              ))}
-          </Box>
-        ))}
-      </Box>
-
-      {/* ===== ADD BUTTON ===== */}
-      <Button
-        variant="contained"
-        startIcon={<AddIcon />}
-        onClick={handleAddQuestion}
-        disabled={editingIndex !== null}
-        sx={{ alignSelf: "flex-start" }}
+  const renderEditor = () => {
+    if (!draft) return null;
+    return (
+      <Paper
+        variant="outlined"
+        sx={{ p: 2.5, mt: 1.5, border: "1.5px dashed #2f846f", borderRadius: 2, bgcolor: "#f8fafc" }}
       >
-        Thêm câu hỏi
-      </Button>
+        <Stack spacing={2}>
+          <TextField
+            fullWidth
+            label="Nội dung câu hỏi"
+            value={draft.question}
+            onChange={(e) => setDraft({ ...draft, question: e.target.value })}
+            multiline
+            rows={3}
+          />
 
-      {/* ===== DRAFT EDITOR (cho câu hỏi mới) ===== */}
-      {editingIndex === null &&
-        draftQuestions.map((q, qIndex) => (
-          <Box
-            key={qIndex}
-            sx={{
-              p: 2,
-              border: "1px dashed #aaa",
-              borderRadius: 2,
-            }}
-          >
-            <TextField
-              fullWidth
-              label="Nội dung câu hỏi"
-              value={q.question}
-              onChange={(e) => handleQuestionChange(qIndex, e.target.value)}
-              sx={{ mb: 2 }}
-              multiline
-              rows={5}
-            />
-
-            <Stack spacing={1} sx={{ mb: 2 }}>
-              <Button variant="outlined" component="label">
-                Tải ảnh lên
-                <input
-                  type="file"
-                  hidden
-                  accept="image/*"
-                  onChange={(e) =>
-                    e.target.files &&
-                    handleImageChange(qIndex, e.target.files[0])
-                  }
-                />
-              </Button>
-
-              {q.image && (
-                <Box sx={{ position: "relative", width: 200 }}>
-                  <img
-                    src={q.image}
-                    alt="Preview"
-                    style={{ width: "100%", borderRadius: 8 }}
-                  />
-                  <Button
-                    size="small"
-                    color="error"
-                    onClick={() => handleImageChange(qIndex, null)}
-                    sx={{
-                      minWidth: 0,
-                      position: "absolute",
-                      top: 5,
-                      right: 5,
-                      bgcolor: "white",
-                    }}
-                  >
-                    X
-                  </Button>
-                </Box>
-              )}
-            </Stack>
-
+          <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
             <TextField
               type="number"
+              size="small"
               label="Thời gian (giây)"
-              value={q.time}
-              onChange={(e) => handleTimeChange(qIndex, Number(e.target.value))}
-              sx={{ mb: 2 }}
-              inputProps={{ min: 1 }}
+              value={draft.time ?? 30}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  time: Math.max(5, Number(e.target.value) || 30),
+                })
+              }
+              sx={{ width: 150 }}
+              inputProps={{ min: 5 }}
             />
 
-            <Stack spacing={1}>
-              {q.choices.map((choice, cIndex) => (
-                <Stack
-                  key={cIndex}
-                  direction="row"
-                  alignItems="center"
-                  spacing={1}
+            <Button variant="outlined" size="small" component="label">
+              Tải ảnh minh hoạ
+              <input
+                type="file"
+                hidden
+                accept="image/*"
+                onChange={(e) =>
+                  e.target.files?.[0] && handleImageChange(e.target.files[0])
+                }
+              />
+            </Button>
+
+            {draft.image && (
+              <Stack direction="row" spacing={1} alignItems="center">
+                <img
+                  src={draft.image}
+                  alt="Preview"
+                  style={{ height: 48, borderRadius: 6 }}
+                />
+                <Button
+                  size="small"
+                  color="error"
+                  onClick={() => handleImageChange(null)}
                 >
-                  <Radio
-                    checked={q.correctAnswer === choice.label}
-                    onChange={() => handleCorrectChange(qIndex, choice.label)}
-                  />
-                  <Typography>{choice.label}.</Typography>
-                  <TextField
+                  Xoá ảnh
+                </Button>
+              </Stack>
+            )}
+          </Stack>
+
+          <Stack spacing={1}>
+            <Typography variant="caption" fontWeight={700} color="text.secondary">
+              Các phương án lựa chọn (chọn Radio cho đáp án đúng):
+            </Typography>
+            {draft.choices.map((choice, cIndex) => (
+              <Stack key={cIndex} direction="row" alignItems="center" spacing={1}>
+                <Radio
+                  checked={draft.correctAnswer === choice.label}
+                  onChange={() =>
+                    setDraft({ ...draft, correctAnswer: choice.label })
+                  }
+                />
+                <Typography fontWeight={800} sx={{ minWidth: 24 }}>
+                  {choice.label}.
+                </Typography>
+                <TextField
+                  size="small"
+                  fullWidth
+                  placeholder={`Nội dung đáp án ${choice.label}`}
+                  value={choice.text}
+                  onChange={(e) => {
+                    const nextChoices = draft.choices.map((c, idx) =>
+                      idx === cIndex ? { ...c, text: e.target.value } : c,
+                    );
+                    setDraft({ ...draft, choices: nextChoices });
+                  }}
+                />
+                {draft.choices.length > 2 && (
+                  <IconButton
                     size="small"
-                    placeholder={`Choice ${choice.label}`}
-                    value={choice.text}
-                    onChange={(e) =>
-                      handleChoiceChange(qIndex, cIndex, e.target.value)
-                    }
-                  />
+                    color="error"
+                    onClick={() => handleRemoveChoice(cIndex)}
+                  >
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                )}
+              </Stack>
+            ))}
+
+            <Button
+              size="small"
+              variant="outlined"
+              startIcon={<AddIcon />}
+              sx={{ alignSelf: "flex-start" }}
+              onClick={() => {
+                const label = String.fromCharCode(65 + draft.choices.length);
+                setDraft({
+                  ...draft,
+                  choices: [...draft.choices, { label, text: "" }],
+                });
+              }}
+            >
+              Thêm lựa chọn
+            </Button>
+          </Stack>
+
+          <TextField
+            fullWidth
+            size="small"
+            label="Giải thích đáp án (tuỳ chọn — hiện khi xem lại/khiếu nại)"
+            value={draft.explanation || ""}
+            onChange={(e) =>
+              setDraft({ ...draft, explanation: e.target.value })
+            }
+          />
+
+          <Stack direction="row" spacing={1.5}>
+            <Button
+              variant="contained"
+              startIcon={<SaveIcon />}
+              onClick={handleSaveDraft}
+            >
+              {editingIndex !== null ? "Cập nhật câu hỏi" : "Thêm vào danh sách"}
+            </Button>
+            <Button
+              color="error"
+              variant="outlined"
+              startIcon={<CloseIcon />}
+              onClick={() => {
+                setDraft(null);
+                setEditingIndex(null);
+              }}
+            >
+              Huỷ
+            </Button>
+          </Stack>
+        </Stack>
+      </Paper>
+    );
+  };
+
+  return (
+    <Stack spacing={2.5}>
+      {questions.length === 0 && !draft && (
+        <Typography color="text.secondary">Chưa có câu hỏi nào ở Vòng 1.</Typography>
+      )}
+
+      {questions.map((q, idx) => (
+        <Box key={idx}>
+          <Paper
+            variant="outlined"
+            sx={{
+              p: 2,
+              borderRadius: 2,
+              bgcolor: editingIndex === idx ? "#fffbeb" : "#fff",
+            }}
+          >
+            <Stack direction="row" justifyContent="space-between" gap={2}>
+              <Box flex={1}>
+                <Stack direction="row" spacing={1} alignItems="center" mb={0.5}>
+                  <Chip size="small" label={`Câu ${idx + 1}`} color="primary" sx={{ fontWeight: 800 }} />
+                  <Chip size="small" variant="outlined" label={`${q.time ?? 30}s`} />
                 </Stack>
+                <Typography fontWeight={700} sx={{ whiteSpace: "pre-wrap" }}>
+                  {q.question}
+                </Typography>
+              </Box>
+
+              <Stack direction="row" spacing={0.5} alignItems="flex-start">
+                <Tooltip title="Lên">
+                  <span>
+                    <IconButton
+                      size="small"
+                      disabled={idx === 0}
+                      onClick={() => handleMove(idx, -1)}
+                    >
+                      <ArrowUpwardIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <Tooltip title="Xuống">
+                  <span>
+                    <IconButton
+                      size="small"
+                      disabled={idx === questions.length - 1}
+                      onClick={() => handleMove(idx, 1)}
+                    >
+                      <ArrowDownwardIcon fontSize="small" />
+                    </IconButton>
+                  </span>
+                </Tooltip>
+                <IconButton
+                  size="small"
+                  color="primary"
+                  onClick={() => handleEditQuestion(idx)}
+                >
+                  <EditIcon fontSize="small" />
+                </IconButton>
+                <IconButton
+                  size="small"
+                  color="error"
+                  onClick={() => setDeleteIndex(idx)}
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </Stack>
+            </Stack>
+
+            {q.image && (
+              <Box
+                component="img"
+                src={q.image}
+                sx={{ mt: 1, maxWidth: 260, borderRadius: 1, display: "block" }}
+              />
+            )}
+
+            <Stack sx={{ mt: 1 }} spacing={0.3}>
+              {q.choices.map((c) => (
+                <Typography
+                  key={c.label}
+                  variant="body2"
+                  color={q.correctAnswer === c.label ? "success.main" : "text.primary"}
+                  fontWeight={q.correctAnswer === c.label ? 800 : 400}
+                >
+                  {c.label}. {c.text} {q.correctAnswer === c.label && "✓"}
+                </Typography>
               ))}
-
-              <Button
-                size="small"
-                variant="outlined"
-                startIcon={<AddIcon />}
-                onClick={() => handleAddChoice(qIndex)}
-                sx={{ mt: 1 }}
-              >
-                Thêm lựa chọn
-              </Button>
             </Stack>
+          </Paper>
 
-            <Stack direction="row" spacing={2} sx={{ mt: 2 }}>
-              <Button
-                variant="contained"
-                startIcon={<SaveIcon />}
-                onClick={() => handleSaveQuestion(qIndex)}
-              >
-                Lưu
-              </Button>
+          {editingIndex === idx && renderEditor()}
+        </Box>
+      ))}
 
-              <Button
-                color="error"
-                variant="outlined"
-                startIcon={<CloseIcon />}
-                onClick={handleCancelQuestion}
-              >
-                Huỷ
-              </Button>
-            </Stack>
-          </Box>
-        ))}
+      {!draft && (
+        <Button
+          variant="contained"
+          startIcon={<AddIcon />}
+          onClick={handleAddQuestion}
+          sx={{ alignSelf: "flex-start" }}
+        >
+          Thêm câu hỏi Vòng 1
+        </Button>
+      )}
 
-      {/* ===== DELETE CONFIRM ===== */}
+      {editingIndex === null && renderEditor()}
+
       <Dialog open={deleteIndex !== null} onClose={() => setDeleteIndex(null)}>
         <DialogTitle>Xác nhận xoá</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            Bạn có chắc chắn muốn xoá câu hỏi này khỏi Round 1?
+            Bạn có chắc muốn xoá Câu {(deleteIndex ?? 0) + 1} khỏi Vòng 1?
           </DialogContentText>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setDeleteIndex(null)}>Huỷ</Button>
           <Button
             color="error"
-            onClick={() =>
-              deleteIndex !== null && handleDeleteSavedQuestion(deleteIndex)
-            }
+            variant="contained"
+            onClick={() => {
+              if (deleteIndex !== null) {
+                updateQuestionsList(
+                  questions.filter((_, i) => i !== deleteIndex),
+                );
+              }
+              setDeleteIndex(null);
+            }}
           >
             Xoá
           </Button>

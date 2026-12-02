@@ -1,14 +1,21 @@
 import { AuthProvider } from "@/contexts/auth-context";
-import { Layout } from "@/layouts/layout";
 import { LoginPage } from "@/pages/contestant/login";
 import { Box } from "@mui/material";
-import { lazy } from "react";
 import { Navigate, Outlet } from "react-router-dom";
 
 export const routes = [
   {
     index: true,
-    element: <Navigate to="/dashboard" replace />,
+    element: <Navigate to="/admin/contests" replace />,
+  },
+  {
+    path: "stage",
+    lazy: async () => {
+      const { StagePage } = await import("@/pages/stage/stage-page");
+      return {
+        Component: () => <StagePage />,
+      };
+    },
   },
   {
     path: "admin",
@@ -80,6 +87,10 @@ export const routes = [
     },
     children: [
       {
+        index: true,
+        element: <Navigate to="/contestant/login" replace />,
+      },
+      {
         path: "login",
         lazy: async () => {
           return {
@@ -98,5 +109,9 @@ export const routes = [
         },
       },
     ],
+  },
+  {
+    path: "*",
+    element: <Navigate to="/admin/contests" replace />,
   },
 ];

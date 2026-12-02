@@ -1,109 +1,190 @@
-import { useAuth } from "@/contexts/auth-context";
-import { useSelector } from "@/redux/store";
-import { Box, Container, Grid, Stack, Typography } from "@mui/material";
+import { Contest } from "@/types/contest";
+import { useSyncedTimer } from "@/hooks/use-synced-timer";
+import { Box, Chip, Grid, Stack, Typography } from "@mui/material";
+import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import CancelIcon from "@mui/icons-material/Cancel";
+import HourglassEmptyIcon from "@mui/icons-material/HourglassEmpty";
+import VisibilityIcon from "@mui/icons-material/Visibility";
 import { ReactNode, useEffect, useState } from "react";
-import { Socket } from "socket.io-client";
 
 type Round1QuestionProps = {
-  socket: Socket | null;
+  contest: Contest;
+  clockOffset: number;
+  mode: "stage" | "contestant";
+  teamName?: string | null;
+  isPreview?: boolean;
+  onSubmit?: (answerLabel: string) => void;
+  onTimerTick?: (secondsLeft: number) => void;
 };
 
-export const Round1Question = (props: Round1QuestionProps) => {
-  const { contestDetail } = useSelector((state) => state.contest);
-  const { username } = useAuth();
-  const { socket } = props;
-  const [isOutOfTime, setIsOutOfTime] = useState(false);
+export const Round1Question = ({
+  contest,
+  clockOffset,
+  mode,
+  teamName,
+  isPreview = false,
+  onSubmit,
+  onTimerTick,
+}: Round1QuestionProps) => {
+  const round1 = contest.round1;
+  const qIdx = round1.currentQuestion;
+  const currentQuestion = round1.questions[qIdx];
 
-  if (!contestDetail) return null;
+  const isStage = mode === "stage";
+  const isReviewMode = Boolean(contest.settings?.reviewMode);
+  const showResult = contest.currentState === "show-answer" || isReviewMode;
 
-  const round1 = contestDetail.round1;
-  const currentQuestion = round1.questions[round1.currentQuestion];
+  const timer = useSyncedTimer({
+    timer: contest.timer,
+    clockOffset,
+    onSecondTick: isPreview ? undefined : onTimerTick,
+  });
 
-  const isViewer = username === "viewer";
-
-  const maxTime = currentQuestion.time || 0;
-
-  // Đếm local cho cả viewer và thí sinh (có delay 1.5s)
-  const [remainTime, setRemainTime] = useState(maxTime);
-
-  useEffect(() => {
-    setIsOutOfTime(false);
-    setRemainTime(maxTime);
-
-    const delayTimeout = setTimeout(() => {
-      const interval = setInterval(() => {
-        setRemainTime((prev) => {
-          if (prev <= 1) {
-            clearInterval(interval);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-
-      // cleanup interval khi unmount hoặc câu hỏi mới
-      // lưu ref để clear
-      (window as any).__round1Interval = interval;
-    }, 1500);
-
-    return () => {
-      clearTimeout(delayTimeout);
-      if ((window as any).__round1Interval) {
-        clearInterval((window as any).__round1Interval);
-      }
-    };
-  }, [round1.currentQuestion, maxTime]);
-
-  useEffect(() => {
-    if (remainTime <= 0) {
-      setIsOutOfTime(true);
-    }
-  }, [remainTime]);
-
-  // 🔥 check team đã trả lời chưa (reload case)
-  const existedAnswer = currentQuestion.teamAnswers?.find(
-    (t) => t.teamName === username,
+  const existedAnswer = currentQuestion?.teamAnswers?.find(
+    (t) => t.teamName === teamName,
   );
 
-  const [selected, setSelected] = useState<string | null>(
+  const [optimisticSelected, setOptimisticSelected] = useState<string | null>(
     existedAnswer?.answerLabel || null,
   );
 
-  const isAnswered = !!selected;
+  // Reset local selection whenever question index changes or answers are reset!
+  useEffect(() => {
+    setOptimisticSelected(existedAnswer?.answerLabel || null);
+  }, [qIdx, existedAnswer?.answerLabel, currentQuestion?.teamAnswers?.length]);
+
+  if (!currentQuestion) return null;
+
+  const selected = existedAnswer?.answerLabel || optimisticSelected;
+  const isAnswered = Boolean(selected);
+  const canSubmit =
+    !isStage &&
+    !isPreview &&
+    !showResult &&
+    !isAnswered &&
+    timer.isRunning &&
+    timer.remainingMs > 0;
 
   const handleSelect = (label: string) => {
-    // Viewer không được chọn đáp án
-    if (isViewer) return;
-    if (isAnswered || remainTime <= 0) return;
-
-    setSelected(label);
-
-    socket?.emit("submit", {
-      contestId: contestDetail._id,
-      teamName: username,
-      questionIndex: round1.currentQuestion,
-      answer: label,
-    });
+    if (!canSubmit) return;
+    setOptimisticSelected(label);
+    onSubmit?.(label);
   };
 
-  const showResult = remainTime <= 0 || isOutOfTime;
+  const answeredCount = currentQuestion.teamAnswers?.length || 0;
+  const totalTeams = contest.teams?.length || 0;
+
+  const rankedCorrect = [...(currentQuestion.teamAnswers || [])]
+    .filter((a) => a.isCorrect)
+    .sort((a, b) => (a.submittedAt ?? 0) - (b.submittedAt ?? 0));
 
   return (
     <Stack
       alignItems="center"
-      minHeight="100vh"
-      pt={3}
-      pb={10}
-      spacing={8}
+      justifyContent="space-between"
+      height="100%"
+      width="100%"
+      px={5}
+      py={3.5}
+      spacing={3}
+      boxSizing="border-box"
       position="relative"
+      sx={{ overflow: "hidden" }}
     >
-      <Stack direction="row" alignItems="center" spacing={4} width="80%">
+      {/* Top Broadcast Status Bar */}
+      <Stack
+        direction="row"
+        alignItems="center"
+        justifyContent="space-between"
+        width="100%"
+        maxWidth={1360}
+      >
+        <Stack direction="row" spacing={1.5} alignItems="center">
+          <Chip
+            label={`VÒNG 1 • CÂU ${qIdx + 1} / ${round1.questions.length}`}
+            sx={{
+              bgcolor: "#2f846f",
+              color: "#fff",
+              fontWeight: 800,
+              fontSize: "1rem",
+              height: 38,
+              px: 1,
+              border: "2px solid rgba(255,255,255,0.5)",
+            }}
+          />
+          {isReviewMode && (
+            <Chip
+              icon={<VisibilityIcon sx={{ color: "#fff !important" }} />}
+              label="CHẾ ĐỘ XEM LẠI"
+              sx={{
+                bgcolor: "#d97706",
+                color: "#fff",
+                fontWeight: 800,
+                fontSize: "0.95rem",
+                height: 38,
+              }}
+            />
+          )}
+          {!isStage && teamName && (
+            <Chip
+              label={`Đội: ${teamName}`}
+              sx={{
+                bgcolor: "rgba(0,0,0,0.65)",
+                color: "#fff",
+                fontWeight: 700,
+                fontSize: "0.95rem",
+                height: 38,
+              }}
+            />
+          )}
+        </Stack>
+
+        <Stack direction="row" spacing={2} alignItems="center">
+          {isStage && totalTeams > 0 && (
+            <Chip
+              label={
+                showResult
+                  ? `${rankedCorrect.length}/${totalTeams} đội trả lời đúng`
+                  : `${answeredCount}/${totalTeams} đội đã chốt đáp án`
+              }
+              sx={{
+                bgcolor: "rgba(15, 23, 42, 0.8)",
+                color: "#fff",
+                fontWeight: 700,
+                fontSize: "1rem",
+                height: 40,
+                px: 1.5,
+                border: "1px solid rgba(255,255,255,0.25)",
+              }}
+            />
+          )}
+          <TimerDisplay
+            time={showResult ? 0 : timer.remainingSeconds}
+            status={showResult ? "ended" : timer.status}
+          />
+        </Stack>
+      </Stack>
+
+      {/* Question Panel */}
+      <Box width="100%" maxWidth={1360} flexShrink={0}>
         <GreenPanel>
-          <Stack spacing={2} width="100%">
+          <Stack
+            direction={currentQuestion.image ? "row" : "column"}
+            spacing={3}
+            alignItems="center"
+            justifyContent="center"
+            width="100%"
+          >
             <Typography
-              variant="h5"
+              variant="h4"
               fontWeight={700}
-              sx={{ whiteSpace: "pre-wrap" }}
+              color="#111827"
+              sx={{
+                whiteSpace: "pre-wrap",
+                lineHeight: 1.45,
+                flex: 1,
+                fontSize: { xs: "1.25rem", md: "1.65rem" },
+              }}
             >
               {currentQuestion.question}
             </Typography>
@@ -111,28 +192,71 @@ export const Round1Question = (props: Round1QuestionProps) => {
               <Box
                 component="img"
                 src={currentQuestion.image}
+                alt="question"
                 sx={{
-                  maxWidth: "100%",
-                  maxHeight: "400px",
+                  maxWidth: "40%",
+                  maxHeight: 260,
                   objectFit: "contain",
+                  borderRadius: 2,
+                  bgcolor: "#fff",
+                  p: 1,
+                  boxShadow: 2,
                 }}
               />
             )}
           </Stack>
         </GreenPanel>
-        <Box position="absolute" right={30} top={40}>
-          <TimerDisplay time={remainTime} isPlayer={username !== "viewer"} />
-        </Box>
-      </Stack>
+      </Box>
 
-      <Grid container rowSpacing={4} columnSpacing={4} width="80vw">
+      {/* Status Notice for Contestants */}
+      {!isStage && !showResult && (
+        <Box>
+          {timer.isIdle && (
+            <Chip
+              icon={<HourglassEmptyIcon sx={{ color: "#fff !important" }} />}
+              label="Chờ MC bắt đầu tính giờ để chọn đáp án..."
+              sx={{
+                bgcolor: "rgba(217, 119, 6, 0.92)",
+                color: "#fff",
+                fontWeight: 700,
+                fontSize: "0.95rem",
+                py: 2.2,
+                px: 1.5,
+              }}
+            />
+          )}
+          {isAnswered && (
+            <Chip
+              icon={<CheckCircleIcon sx={{ color: "#fff !important" }} />}
+              label={`Đã chốt đáp án ${selected} — chờ công bố kết quả`}
+              sx={{
+                bgcolor: "rgba(22, 163, 74, 0.92)",
+                color: "#fff",
+                fontWeight: 700,
+                fontSize: "0.95rem",
+                py: 2.2,
+                px: 1.5,
+              }}
+            />
+          )}
+        </Box>
+      )}
+
+      {/* Choices Grid */}
+      <Grid
+        container
+        rowSpacing={2.5}
+        columnSpacing={3}
+        width="100%"
+        maxWidth={1360}
+      >
         {currentQuestion.choices.map((choice) => (
-          <Grid size={{ xs: 6 }} key={choice.label}>
+          <Grid size={{ xs: 12, sm: 6 }} key={choice.label}>
             <ChoiceItem
               label={choice.label}
               text={choice.text}
               selected={selected === choice.label}
-              disabled={isViewer || isAnswered || showResult}
+              disabled={!canSubmit}
               correctLabel={currentQuestion.correctAnswer || ""}
               showResult={showResult}
               onSelect={() => handleSelect(choice.label)}
@@ -140,14 +264,83 @@ export const Round1Question = (props: Round1QuestionProps) => {
           </Grid>
         ))}
       </Grid>
+
+      {/* Answer Reveal / Fastest Teams Footer Strip */}
+      <Box width="100%" maxWidth={1360} minHeight={52}>
+        {showResult && (
+          <Stack spacing={1.5} alignItems="center">
+            {rankedCorrect.length > 0 ? (
+              <Stack
+                direction="row"
+                spacing={1.5}
+                flexWrap="wrap"
+                justifyContent="center"
+                useFlexGap
+              >
+                {rankedCorrect.map((ans, idx) => {
+                  const medal =
+                    idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : "✓";
+                  const pts =
+                    ans.pointsAwarded ??
+                    (idx === 0 ? 20 : idx === 1 ? 15 : idx === 2 ? 10 : 5);
+                  const sec = ans.elapsedMs
+                    ? ` • ${(ans.elapsedMs / 1000).toFixed(1)}s`
+                    : "";
+                  return (
+                    <Chip
+                      key={ans.teamName}
+                      label={`${medal} ${ans.teamName} (+${pts}đ${sec})`}
+                      sx={{
+                        bgcolor:
+                          idx === 0
+                            ? "#f59e0b"
+                            : "rgba(22, 163, 74, 0.92)",
+                        color: "#fff",
+                        fontWeight: 800,
+                        fontSize: "0.95rem",
+                        height: 38,
+                        px: 1,
+                        boxShadow: 3,
+                      }}
+                    />
+                  );
+                })}
+              </Stack>
+            ) : (
+              <Chip
+                label="Chưa có đội nào trả lời đúng câu hỏi này"
+                sx={{
+                  bgcolor: "rgba(15, 23, 42, 0.78)",
+                  color: "#e2e8f0",
+                  fontWeight: 700,
+                  fontSize: "0.95rem",
+                  height: 36,
+                }}
+              />
+            )}
+
+            {currentQuestion.explanation && (
+              <Box
+                sx={{
+                  bgcolor: "rgba(255,255,255,0.92)",
+                  px: 3,
+                  py: 1,
+                  borderRadius: 2,
+                  borderLeft: "5px solid #2f846f",
+                  maxWidth: 1000,
+                }}
+              >
+                <Typography fontSize="0.95rem" color="#1e293b" fontWeight={600}>
+                  Giải thích: {currentQuestion.explanation}
+                </Typography>
+              </Box>
+            )}
+          </Stack>
+        )}
+      </Box>
     </Stack>
   );
 };
-
-interface GreenPanelProps {
-  children: ReactNode;
-  height?: number | string;
-}
 
 export const GreenPanel = ({ children }: { children: ReactNode }) => {
   return (
@@ -155,17 +348,16 @@ export const GreenPanel = ({ children }: { children: ReactNode }) => {
       sx={{
         position: "relative",
         width: "100%",
-        // Loại bỏ height cố định, dùng minHeight để đảm bảo không bị quá nhỏ
-        minHeight: "200px",
+        minHeight: "155px",
         backgroundColor: "#E6E7E8",
         borderRadius: "0 35px 0 35px",
-        // ClipPath giữ nguyên nhưng sẽ tự chạy theo kích thước Box
         clipPath:
           "polygon(35px 0%, 100% 0%, 100% calc(100% - 35px), calc(100% - 35px) 100%, 0% 100%, 0% 35px)",
         display: "flex",
-        alignItems: "stretch", // Stretch để Box con bên dưới phủ hết chiều cao
+        alignItems: "stretch",
         justifyContent: "center",
-        p: "8px", // Khoảng cách để lộ lớp màu xám bên dưới (border giả)
+        p: "7px",
+        boxShadow: "0 12px 30px rgba(0,0,0,0.28)",
       }}
     >
       <Box
@@ -178,8 +370,7 @@ export const GreenPanel = ({ children }: { children: ReactNode }) => {
             "polygon(30px 0%, 100% 0%, 100% calc(100% - 30px), calc(100% - 30px) 100%, 0% 100%, 0% 30px)",
           display: "flex",
           alignItems: "center",
-          // QUAN TRỌNG: Dùng padding để tạo độ cao dựa trên text
-          padding: "40px 40px",
+          padding: "28px 36px",
         }}
       >
         {children}
@@ -190,14 +381,24 @@ export const GreenPanel = ({ children }: { children: ReactNode }) => {
 
 export const TimerDisplay = ({
   time,
-  isPlayer,
+  status = "running",
+  size = "medium",
 }: {
   time: number;
-  isPlayer?: boolean;
+  status?: string;
+  size?: "medium" | "large";
 }) => {
-  if (isPlayer) {
-    return <></>;
-  }
+  const isUrgent = status === "running" && time > 0 && time <= 5;
+  const dim = size === "large" ? { w: 120, h: 112, fs: "4rem", b: 10 } : { w: 92, h: 86, fs: "3rem", b: 8 };
+
+  const digitColor =
+    status === "idle"
+      ? "#94a3b8"
+      : time > 10
+        ? "#07FC06"
+        : time >= 6
+          ? "#FFF812"
+          : "#FD1102";
 
   return (
     <Stack
@@ -205,84 +406,30 @@ export const TimerDisplay = ({
       justifyContent="center"
       bgcolor="#000000"
       borderRadius="50%"
-      height="80px"
-      width="90px"
-      border="10px solid #01BF63"
+      height={`${dim.h}px`}
+      width={`${dim.w}px`}
+      border={`${dim.b}px solid ${isUrgent ? "#ef4444" : "#01BF63"}`}
+      sx={{
+        boxShadow: isUrgent
+          ? "0 0 24px rgba(239, 68, 68, 0.75)"
+          : "0 6px 20px rgba(0,0,0,0.45)",
+        transition: "border-color 0.2s, box-shadow 0.2s",
+        animation: isUrgent ? "pulseTimer 0.7s infinite alternate" : "none",
+        "@keyframes pulseTimer": {
+          from: { transform: "scale(1)" },
+          to: { transform: "scale(1.07)" },
+        },
+      }}
     >
       <Typography
         sx={{
-          fontFamily: "'Digital7', sans-serif",
-          fontSize: "3rem",
-          color: time > 15 ? "#07FC06" : time >= 6 ? "#FFF812" : "#FD1102",
+          fontFamily: "'Digital7', monospace",
+          fontSize: dim.fs,
+          lineHeight: 1,
+          color: digitColor,
         }}
       >
         {time}
-      </Typography>
-    </Stack>
-  );
-};
-
-export const Timer = ({
-  time,
-  setIsOutOfTime,
-  delay = 0,
-}: {
-  time: number;
-  setIsOutOfTime: () => void;
-  delay?: number;
-}) => {
-  const [currentTime, setCurrentTime] = useState(time);
-
-  useEffect(() => {
-    setCurrentTime(time); // reset khi prop thay đổi
-
-    // Delay trước khi bắt đầu đếm
-    const delayTimeout = setTimeout(() => {
-      const interval = setInterval(() => {
-        setCurrentTime((prev) => {
-          if (prev <= 1) {
-            clearInterval(interval);
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-
-      return () => clearInterval(interval);
-    }, delay);
-
-    return () => clearTimeout(delayTimeout);
-  }, [time, delay]);
-
-  useEffect(() => {
-    if (currentTime === 0) {
-      setIsOutOfTime();
-    }
-  }, [currentTime]);
-
-  return (
-    <Stack
-      alignItems="center"
-      justifyContent="center"
-      bgcolor="#000000"
-      borderRadius="50%"
-      height="80px"
-      width="90px"
-      border="10px solid #01BF63"
-    >
-      <Typography
-        sx={{
-          fontFamily: "'Digital7', sans-serif",
-          fontSize: "3rem",
-          color:
-            currentTime > 15
-              ? "#07FC06"
-              : currentTime >= 6
-                ? "#FFF812"
-                : "#FD1102",
-        }}
-      >
-        {currentTime}
       </Typography>
     </Stack>
   );
@@ -309,25 +456,23 @@ const ChoiceItem = ({
 }: ChoiceItemProps) => {
   const isCorrect = label === correctLabel;
 
-  // 1. Định nghĩa màu sắc cho Main Layer và Shadow Layer
   let mainBg = "#2f846f";
-  let shadowBg = "#2CAD9D";
+  let shadowBg = "#1e5d4d";
 
   if (showResult) {
     if (isCorrect) {
-      mainBg = "#2ecc71"; // Xanh lá tươi khi đúng
-      shadowBg = "#27ae60";
+      mainBg = "#16a34a";
+      shadowBg = "#15803d";
     } else if (selected && !isCorrect) {
-      mainBg = "#e74c3c"; // Đỏ khi chọn sai
-      shadowBg = "#c0392b";
+      mainBg = "#dc2626";
+      shadowBg = "#991b1b";
     } else {
-      mainBg = "#555"; // Xám cho các câu khác khi hiện kết quả
-      shadowBg = "#333";
+      mainBg = "#475569";
+      shadowBg = "#334155";
     }
   } else if (selected) {
-    // Màu khi người dùng click chọn (trước khi hết giờ)
-    mainBg = "#38a38a";
-    shadowBg = "#2CAD9D";
+    mainBg = "#0284c7";
+    shadowBg = "#0369a1";
   }
 
   return (
@@ -336,76 +481,97 @@ const ChoiceItem = ({
       sx={{
         position: "relative",
         width: "100%",
-        height: "110px",
-        cursor: disabled ? "not-allowed" : "pointer",
-        transition: "transform 0.2s ease",
-        // Hiệu ứng nhấc lên khi hover (chỉ khi chưa disable)
+        minHeight: "94px",
+        cursor: disabled ? "default" : "pointer",
+        transition: "transform 0.18s ease, opacity 0.2s ease",
         "&:hover": {
-          transform: disabled ? "none" : "translateY(-6px) scale(1.02)",
+          transform: disabled ? "none" : "translateY(-4px) scale(1.01)",
         },
-        "&:hover .shadow-layer": {
-          bottom: disabled ? -8 : -4,
-        },
-        "&:hover .main-layer": {
-          backgroundColor: showResult ? mainBg : "#38a38a",
-          boxShadow: disabled ? "none" : "0 8px 20px rgba(0,0,0,0.3)",
-        },
-        opacity: disabled && !selected && !isCorrect && showResult ? 0.7 : 1,
+        opacity: showResult && !selected && !isCorrect ? 0.65 : 1,
       }}
     >
-      {/* Lớp đổ phía dưới (Shadow Layer) */}
       <Box
-        className="shadow-layer"
         sx={{
           position: "absolute",
-          bottom: -8,
+          bottom: -6,
           left: 0,
           right: 0,
-          height: "110px",
+          top: 6,
           backgroundColor: shadowBg,
-          borderRadius: "40px",
-          transition: "all 0.2s ease",
+          borderRadius: "32px",
         }}
       />
 
-      {/* Panel chính (Main Layer) */}
       <Box
-        className="main-layer"
         sx={{
           position: "relative",
-          height: "100%",
+          minHeight: "94px",
           backgroundColor: mainBg,
-          borderRadius: "40px",
+          borderRadius: "32px",
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          paddingX: 4,
+          paddingX: 3.5,
+          paddingY: 2,
+          gap: 2,
           color: "white",
-          fontWeight: 700,
-          transition: "all 0.2s ease",
-          border: selected ? "3px solid white" : "none", // Viền trắng khi chọn
+          border:
+            selected || (showResult && isCorrect)
+              ? "3px solid #ffffff"
+              : "2px solid rgba(255,255,255,0.22)",
+          boxShadow:
+            showResult && isCorrect
+              ? "0 0 24px rgba(34, 197, 94, 0.7)"
+              : "none",
         }}
       >
-        <Typography fontSize="1.25rem" fontWeight={600}>
-          {label}. {text}
+        <Typography
+          fontSize={{ xs: "1.05rem", md: "1.28rem" }}
+          fontWeight={700}
+          sx={{ lineHeight: 1.35, wordBreak: "break-word" }}
+        >
+          <Box
+            component="span"
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: 34,
+              height: 34,
+              borderRadius: "50%",
+              bgcolor: "rgba(255,255,255,0.22)",
+              mr: 1.5,
+              fontWeight: 900,
+            }}
+          >
+            {label}
+          </Box>
+          {text}
         </Typography>
 
-        {/* Checkbox Icon */}
-        <Box
-          sx={{
-            width: 28,
-            height: 28,
-            borderRadius: "6px",
-            border: "2px solid white",
-            backgroundColor: selected ? "white" : "transparent",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            color: mainBg,
-            fontWeight: 900,
-          }}
-        >
-          {selected && "✓"}
+        <Box sx={{ flexShrink: 0, display: "flex", alignItems: "center" }}>
+          {showResult && isCorrect ? (
+            <CheckCircleIcon sx={{ fontSize: 32, color: "#fff" }} />
+          ) : showResult && selected && !isCorrect ? (
+            <CancelIcon sx={{ fontSize: 32, color: "#fff" }} />
+          ) : (
+            <Box
+              sx={{
+                width: 28,
+                height: 28,
+                borderRadius: "8px",
+                border: "2px solid rgba(255,255,255,0.8)",
+                backgroundColor: selected ? "white" : "transparent",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: mainBg,
+                fontWeight: 900,
+              }}
+            >
+              {selected && "✓"}
+            </Box>
+          )}
         </Box>
       </Box>
     </Box>

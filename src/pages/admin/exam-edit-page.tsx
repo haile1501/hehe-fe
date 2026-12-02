@@ -1,8 +1,8 @@
-// ExamEditPage.tsx
 import { TabPanel } from "@/components/tab-panel";
 import {
   Box,
   Button,
+  Chip,
   Container,
   Dialog,
   DialogActions,
@@ -21,11 +21,17 @@ import SaveIcon from "@mui/icons-material/Save";
 import AddIcon from "@mui/icons-material/Add";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import { useDispatch, useSelector } from "@/redux/store";
-import { createContest, getExamById, updateExam } from "@/redux/slices/exam";
+import {
+  createContest,
+  getExamById,
+  updateEdittingExam,
+  updateExam,
+} from "@/redux/slices/exam";
 import { Round1Questions } from "@/components/admin/contest-management/exams/round-1-questions";
+import { Round2Questions } from "@/components/admin/contest-management/exams/round-2-questions";
 import { Round3Questions } from "@/components/admin/contest-management/exams/round-3-questions";
 import { useRouter } from "@/hooks/use-router";
-import { Round2Questions } from "@/components/admin/contest-management/exams/round-2-questions";
+import { useNotify } from "@/contexts/notification-context";
 
 export const ExamEditPage = () => {
   const [tab, setTab] = useState(0);
@@ -33,55 +39,63 @@ export const ExamEditPage = () => {
   const id = searchParams.get("id");
   const dispatch = useDispatch();
   const { push } = useRouter();
+  const notify = useNotify();
   const { edittingExam } = useSelector((state) => state.exam);
 
-  // dialog state
   const [openDialog, setOpenDialog] = useState(false);
   const [contestName, setContestName] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (id) {
-      dispatch(getExamById(id));
+      dispatch(getExamById(id)).catch(() =>
+        notify.error("Không tải được đề thi"),
+      );
     }
-  }, [id, dispatch]);
-
-  const handleChange = (_event: React.SyntheticEvent, newValue: number) => {
-    setTab(newValue);
-  };
+  }, [id, dispatch, notify]);
 
   const handleSaveExam = async () => {
-    if (edittingExam) {
-      try {
-        await dispatch(updateExam(edittingExam._id, edittingExam));
-        alert("Đã lưu đề thi thành công!");
-      } catch (error) {
-        console.error("Error saving exam:", error);
-        alert("Có lỗi xảy ra khi lưu đề thi!");
-      }
-    } else {
-      alert("Không có dữ liệu để lưu!");
+    if (!edittingExam) {
+      notify.warning("Không có dữ liệu để lưu");
+      return false;
+    }
+    try {
+      setSaving(true);
+      await dispatch(updateExam(edittingExam._id, edittingExam));
+      notify.success("Đã lưu đề thi thành công!");
+      return true;
+    } catch {
+      notify.error("Có lỗi xảy ra khi lưu đề thi");
+      return false;
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleSaveContest = () => {
-    if (!edittingExam) {
-      alert("Không có đề thi để tạo cuộc thi!");
-      return;
-    }
+  const handleSaveContest = async () => {
+    if (!edittingExam) return;
     if (!contestName.trim()) {
-      alert("Vui lòng nhập tên cuộc thi!");
+      notify.warning("Vui lòng nhập tên cuộc thi");
       return;
     }
 
     try {
-      dispatch(createContest(edittingExam._id, contestName));
-
-      alert("Tạo cuộc thi thành công!");
+      setSaving(true);
+      // Automatically persist latest exam edits before creating contest!
+      await dispatch(updateExam(edittingExam._id, edittingExam));
+      const created = await dispatch(
+        createContest(edittingExam._id, contestName.trim()),
+      );
+      notify.success("Đã tạo cuộc thi mới!");
       setOpenDialog(false);
       setContestName("");
-    } catch (error) {
-      console.error("Error saving contest:", error);
-      alert("Có lỗi xảy ra khi tạo cuộc thi!");
+      if (created?._id) {
+        push(`/admin/contests/control?id=${created._id}`);
+      }
+    } catch {
+      notify.error("Có lỗi xảy ra khi tạo cuộc thi");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -90,76 +104,142 @@ export const ExamEditPage = () => {
       <Button
         startIcon={<ArrowBackIcon />}
         onClick={() => push("/admin/contests?tab=1")}
+        sx={{ mb: 1 }}
       >
-        Quay lại
+        Quay lại danh sách đề
       </Button>
+
       <Stack
         direction="row"
         alignItems="center"
         justifyContent="space-between"
-        mt={2}
+        flexWrap="wrap"
+        gap={2}
+        mb={2}
       >
-        <Typography variant="h4">{edittingExam?.name}</Typography>
-        <Button
-          variant="outlined"
-          startIcon={<AddIcon />}
-          onClick={() => {
-            setContestName(edittingExam?.name || "");
-            setOpenDialog(true);
+        <TextField
+          variant="standard"
+          value={edittingExam?.name || ""}
+          onChange={(e) => {
+            if (!edittingExam) return;
+            dispatch(
+              updateEdittingExam({ ...edittingExam, name: e.target.value }),
+            );
           }}
-        >
-          Tạo cuộc thi
-        </Button>
+          InputProps={{
+            style: { fontSize: "1.45rem", fontWeight: 800, color: "#0f172a" },
+          }}
+          sx={{ minWidth: 240, flex: 1 }}
+        />
+
+        <Stack direction="row" spacing={1.5}>
+          <Button
+            variant="contained"
+            startIcon={<SaveIcon />}
+            onClick={handleSaveExam}
+            disabled={saving}
+            sx={{ fontWeight: 700 }}
+          >
+            {saving ? "Đang lưu..." : "Lưu đề thi"}
+          </Button>
+          <Button
+            variant="outlined"
+            color="secondary"
+            startIcon={<AddIcon />}
+            onClick={() => {
+              setContestName(edittingExam?.name || "");
+              setOpenDialog(true);
+            }}
+            sx={{ fontWeight: 700 }}
+          >
+            Tạo cuộc thi từ đề này
+          </Button>
+        </Stack>
       </Stack>
 
-      <Stack spacing={3} mt={1}>
-        <Stack>
-          <Tabs value={tab} onChange={handleChange} aria-label="exam edit tabs">
-            <Tab label="Vòng 1" />
-            <Tab label="Vòng 2" />
-            <Tab label="Vòng 3" />
+      <Stack spacing={3}>
+        <Box>
+          <Tabs
+            value={tab}
+            onChange={(_, v) => setTab(v)}
+            aria-label="exam edit tabs"
+          >
+            <Tab
+              label={
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <span>Vòng 1 (Trắc nghiệm)</span>
+                  <Chip
+                    size="small"
+                    label={edittingExam?.round1?.questions?.length || 0}
+                  />
+                </Stack>
+              }
+            />
+            <Tab
+              label={
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <span>Vòng 2 (Ngôi sao)</span>
+                  <Chip
+                    size="small"
+                    label={edittingExam?.round2?.questions?.length || 0}
+                  />
+                </Stack>
+              }
+            />
+            <Tab
+              label={
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <span>Vòng 3 (Chung kết)</span>
+                  <Chip
+                    size="small"
+                    label={edittingExam?.round3?.questions?.length || 0}
+                  />
+                </Stack>
+              }
+            />
           </Tabs>
-          <Divider sx={{ width: "100%" }} />
-        </Stack>
-        <Button
-          variant="contained"
-          startIcon={<SaveIcon />}
-          onClick={handleSaveExam}
-          sx={{ alignSelf: "flex-end" }}
-        >
-          Lưu đề thi
-        </Button>
+          <Divider />
+        </Box>
+
         <TabPanel value={tab} index={0}>
           <Round1Questions />
         </TabPanel>
         <TabPanel value={tab} index={1}>
-          <Box>
-            <Round2Questions />
-          </Box>
+          <Round2Questions />
         </TabPanel>
         <TabPanel value={tab} index={2}>
-          <Box>
-            <Round3Questions />
-          </Box>
+          <Round3Questions />
         </TabPanel>
       </Stack>
 
-      {/* Dialog tạo contest */}
-      <Dialog open={openDialog} onClose={() => setOpenDialog(false)} fullWidth>
-        <DialogTitle>Tạo cuộc thi</DialogTitle>
+      <Dialog
+        open={openDialog}
+        onClose={() => setOpenDialog(false)}
+        fullWidth
+        maxWidth="xs"
+      >
+        <DialogTitle fontWeight={800}>Tạo cuộc thi mới</DialogTitle>
         <DialogContent>
-          <Stack spacing={2} mt={1}>
-            <TextField
-              label="Tên cuộc thi"
-              value={contestName}
-              onChange={(e) => setContestName(e.target.value)}
-            />
-          </Stack>
+          <Typography variant="body2" color="text.secondary" mb={2}>
+            Đề thi sẽ tự động được lưu trước khi khởi tạo phòng thi.
+          </Typography>
+          <TextField
+            autoFocus
+            fullWidth
+            label="Tên cuộc thi"
+            value={contestName}
+            onChange={(e) => setContestName(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && handleSaveContest()}
+          />
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setOpenDialog(false)}>Huỷ</Button>
-          <Button variant="contained" onClick={handleSaveContest}>
-            Lưu
+          <Button
+            variant="contained"
+            onClick={handleSaveContest}
+            disabled={saving}
+          >
+            Tạo & Vào điều khiển
           </Button>
         </DialogActions>
       </Dialog>

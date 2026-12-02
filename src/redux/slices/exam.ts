@@ -1,4 +1,5 @@
 import { Exam, ExamState } from "@/types/exam";
+import { Contest } from "@/types/contest";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 import type { AppDispatch } from "../store";
 import axios from "axios";
@@ -21,33 +22,27 @@ export const examSlice = createSlice({
     handleFailure: (state) => {
       state.loading = false;
     },
-
     setEdittingExam: (state, action: PayloadAction<Exam | null>) => {
       state.edittingExam = action.payload;
     },
-
     updateEdittingExam: (state, action: PayloadAction<Exam>) => {
       state.edittingExam = action.payload;
     },
-
     getAllExamSuccess: (state, action: PayloadAction<Exam[]>) => {
       state.loading = false;
       state.allExam = action.payload;
     },
-
     getExamByIdSuccess: (state, action: PayloadAction<Exam>) => {
       state.loading = false;
       state.edittingExam = action.payload;
     },
-
-    createExamSuccess: (state, action: PayloadAction<Exam>) => {
+    createExamSuccess: (state) => {
       state.loading = false;
     },
-
     updateExamSuccess: (state, action: PayloadAction<Exam>) => {
       state.loading = false;
+      state.edittingExam = action.payload;
     },
-
     deleteExamSuccess: (state, action: PayloadAction<string>) => {
       state.loading = false;
       state.allExam = state.allExam.filter((e) => e._id !== action.payload);
@@ -55,93 +50,82 @@ export const examSlice = createSlice({
   },
 });
 
-const handleFailureAlert = (error: any) => {
-  alert(error?.response?.data?.message || "Something went wrong");
-};
-
 export const getAllExam = () => {
   return async (dispatch: AppDispatch) => {
+    dispatch(examSlice.actions.handleRequest());
     try {
-      dispatch(examSlice.actions.handleRequest());
-
       const response = await axios.get<Exam[]>(
         `${baseApi}${apiPaths.exam.getAll}`,
       );
-
       dispatch(examSlice.actions.getAllExamSuccess(response.data));
-    } catch (error: any) {
+      return response.data;
+    } catch (error) {
       dispatch(examSlice.actions.handleFailure());
-      handleFailureAlert(error);
+      throw error;
     }
   };
 };
 
 export const getExamById = (id: string) => {
   return async (dispatch: AppDispatch) => {
+    dispatch(examSlice.actions.handleRequest());
     try {
-      dispatch(examSlice.actions.handleRequest());
-
       const response = await axios.get<Exam>(
         `${baseApi}${apiPaths.exam.getById}/${id}`,
       );
-
       dispatch(examSlice.actions.getExamByIdSuccess(response.data));
-    } catch (error: any) {
+      return response.data;
+    } catch (error) {
       dispatch(examSlice.actions.handleFailure());
-      handleFailureAlert(error);
+      throw error;
     }
   };
 };
 
 export const createExam = (data: Partial<Exam>) => {
   return async (dispatch: AppDispatch) => {
+    dispatch(examSlice.actions.handleRequest());
     try {
-      dispatch(examSlice.actions.handleRequest());
-
       const response = await axios.post<Exam>(
         `${baseApi}${apiPaths.exam.create}`,
         data,
       );
-
       await dispatch(getAllExam());
-      dispatch(examSlice.actions.createExamSuccess(response.data));
-    } catch (error: any) {
+      dispatch(examSlice.actions.createExamSuccess());
+      return response.data;
+    } catch (error) {
       dispatch(examSlice.actions.handleFailure());
-      handleFailureAlert(error);
+      throw error;
     }
   };
 };
 
 export const updateExam = (id: string, data: Exam) => {
   return async (dispatch: AppDispatch) => {
+    dispatch(examSlice.actions.handleRequest());
     try {
-      dispatch(examSlice.actions.handleRequest());
-
       const response = await axios.post<Exam>(
         `${baseApi}${apiPaths.exam.update}/${id}`,
         data,
       );
-
       dispatch(examSlice.actions.updateExamSuccess(response.data));
-      dispatch(getExamById(id));
-    } catch (error: any) {
+      return response.data;
+    } catch (error) {
       dispatch(examSlice.actions.handleFailure());
-      handleFailureAlert(error);
+      throw error;
     }
   };
 };
 
 export const deleteExam = (id: string) => {
   return async (dispatch: AppDispatch) => {
+    dispatch(examSlice.actions.handleRequest());
     try {
-      dispatch(examSlice.actions.handleRequest());
-
       await axios.delete(`${baseApi}${apiPaths.exam.delete}/${id}`);
-
       dispatch(examSlice.actions.deleteExamSuccess(id));
-    } catch (error: any) {
+    } catch (error) {
       dispatch(examSlice.actions.handleFailure());
-      handleFailureAlert(error);
+      throw error;
     }
   };
 };
@@ -149,13 +133,17 @@ export const deleteExam = (id: string) => {
 export const createContest = (examId: string, contestName: string) => {
   return async (dispatch: AppDispatch) => {
     try {
-      await axios.post(`${baseApi}${apiPaths.contest.create}`, {
-        contestStructureId: examId,
-        name: contestName,
-      });
-    } catch (error: any) {
+      const res = await axios.post<Contest>(
+        `${baseApi}${apiPaths.contest.create}`,
+        {
+          contestStructureId: examId,
+          name: contestName,
+        },
+      );
+      return res.data;
+    } catch (error) {
       dispatch(examSlice.actions.handleFailure());
-      handleFailureAlert(error);
+      throw error;
     }
   };
 };

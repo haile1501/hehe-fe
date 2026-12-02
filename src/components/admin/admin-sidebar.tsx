@@ -12,11 +12,12 @@ import {
 } from "@mui/material";
 import {
   Quiz as QuizIcon,
-  AdminPanelSettings as AdminIcon,
+  Login as LoginIcon,
+  EmojiEvents as TrophyIcon,
 } from "@mui/icons-material";
 import { useNavigate, useLocation } from "react-router-dom";
 
-const drawerWidth = 240;
+const drawerWidth = 230;
 
 const menuItems = [
   {
@@ -24,15 +25,16 @@ const menuItems = [
     icon: <QuizIcon />,
     path: "/admin/contests",
   },
+  {
+    text: "Trang thí sinh",
+    icon: <LoginIcon />,
+    path: "/contestant/login",
+  },
 ];
 
 export const AdminSidebar: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-
-  const handleNavigation = (path: string) => {
-    navigate(path);
-  };
 
   return (
     <Drawer
@@ -43,51 +45,54 @@ export const AdminSidebar: React.FC = () => {
         "& .MuiDrawer-paper": {
           width: drawerWidth,
           boxSizing: "border-box",
-          backgroundColor: "#1976d2",
+          backgroundColor: "#1b4d3e",
           color: "white",
         },
       }}
     >
-      <Box sx={{ p: 2 }}>
-        <Box sx={{ display: "flex", alignItems: "center", mb: 2 }}>
-          <Typography variant="h6" component="div" sx={{ fontWeight: "bold" }}>
-            Admin
+      <Box sx={{ p: 2.5 }}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1, mb: 1 }}>
+          <TrophyIcon sx={{ color: "#fbbf24" }} />
+          <Typography variant="subtitle1" sx={{ fontWeight: 900, lineHeight: 1.2 }}>
+            Đấu Trường Nhi Khoa
           </Typography>
         </Box>
-        <Divider sx={{ backgroundColor: "rgba(255,255,255,0.2)", mb: 2 }} />
+        <Typography variant="caption" sx={{ opacity: 0.75 }}>
+          Cổng quản trị & Điều phối
+        </Typography>
+        <Divider sx={{ backgroundColor: "rgba(255,255,255,0.2)", mt: 2 }} />
       </Box>
 
-      <List>
-        {menuItems.map((item) => (
-          <ListItem key={item.text} disablePadding>
-            <ListItemButton
-              onClick={() => handleNavigation(item.path)}
-              sx={{
-                color: "white",
-                "&:hover": {
-                  backgroundColor: "rgba(255,255,255,0.1)",
-                },
-                backgroundColor:
-                  location.pathname === item.path
-                    ? "rgba(255,255,255,0.2)"
+      <List sx={{ px: 1 }}>
+        {menuItems.map((item) => {
+          const active = location.pathname.startsWith(item.path);
+          return (
+            <ListItem key={item.text} disablePadding sx={{ mb: 0.5 }}>
+              <ListItemButton
+                onClick={() => navigate(item.path)}
+                sx={{
+                  borderRadius: 2,
+                  color: "white",
+                  "&:hover": { backgroundColor: "rgba(255,255,255,0.12)" },
+                  backgroundColor: active
+                    ? "rgba(255,255,255,0.22)"
                     : "transparent",
-              }}
-            >
-              <ListItemIcon sx={{ color: "white", minWidth: 40 }}>
-                {item.icon}
-              </ListItemIcon>
-              <ListItemText
-                primary={item.text}
-                primaryTypographyProps={{
-                  fontSize: "0.9rem",
-                  fontWeight: location.pathname.includes(item.path)
-                    ? "bold"
-                    : "normal",
                 }}
-              />
-            </ListItemButton>
-          </ListItem>
-        ))}
+              >
+                <ListItemIcon sx={{ color: "white", minWidth: 38 }}>
+                  {item.icon}
+                </ListItemIcon>
+                <ListItemText
+                  primary={item.text}
+                  primaryTypographyProps={{
+                    fontSize: "0.9rem",
+                    fontWeight: active ? 800 : 500,
+                  }}
+                />
+              </ListItemButton>
+            </ListItem>
+          );
+        })}
       </List>
     </Drawer>
   );
